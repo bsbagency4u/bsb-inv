@@ -1055,6 +1055,7 @@ export interface Payment {
   status?: PaymentStatus;
   cancelledAt?: string | null;
   cancelledBy?: string | null;
+  createdBy?: string | null;
   allocations?: PaymentAllocation[];
   createdAt: string;
 }

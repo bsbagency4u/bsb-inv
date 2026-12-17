@@ -480,6 +480,7 @@ export class LocalTransactionRepository implements TransactionRepository {
       status: input.status ?? "posted",
       cancelledAt: null,
       cancelledBy: null,
+      createdBy: userId,
       allocations: this.allocationsFor(businessId, id, input),
       createdAt: new Date().toISOString(),
     };

@@ -1,17 +1,22 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildDoctorMedicineReport,
   buildDrugScheduleReport,
   buildExpiryReport,
   buildPurchaseDealsReport,
+  buildTopMedicinesReport,
+  buildUserDailyCollectionReport,
 } from "./pharmacy-reports";
 import type {
   Customer,
+  Payment,
   Product,
   ProductBatch,
   PurchaseInvoice,
   SalesInvoice,
   SellableLot,
   Supplier,
+  TeamMember,
 } from "@/types/domain";
 
 const baseProduct = (overrides: Partial<Product>): Product => ({
@@ -271,6 +276,130 @@ describe("pharmacy-reports", () => {
       freeQty: 2,
       dealLabel: "10+2",
       freeSavings: 200,
+    });
+  });
+
+  it("builds doctor-wise medicine report and top medicines ranking", () => {
+    const products = [
+      baseProduct({ id: "p-1", name: "Dolo 650", purchasePrice: 10 }),
+      baseProduct({ id: "p-2", name: "Pan-D", purchasePrice: 50 }),
+    ];
+    const invoices: SalesInvoice[] = [
+      {
+        id: "inv-1",
+        businessId: "b-1",
+        invoiceNo: "INV-1",
+        customerId: null,
+        invoiceDate: "2026-12-17",
+        dueDate: null,
+        status: "completed",
+        subtotal: 200,
+        discount: 0,
+        taxTotal: 10,
+        total: 210,
+        paidAmount: 210,
+        paymentMode: "cash",
+        notes: "Doctor: Dr. Sharma",
+        items: [
+          {
+            productId: "p-1",
+            quantity: 5,
+            unitPrice: 20,
+            gstRate: 5,
+            discount: 0,
+            taxableAmount: 100,
+            taxAmount: 5,
+            amount: 105,
+          },
+          {
+            productId: "p-2",
+            quantity: 1,
+            unitPrice: 100,
+            gstRate: 5,
+            discount: 0,
+            taxableAmount: 100,
+            taxAmount: 5,
+            amount: 105,
+          },
+        ],
+        createdAt: "",
+        updatedAt: "",
+      },
+    ];
+
+    const docRows = buildDoctorMedicineReport(invoices, products);
+    expect(docRows).toHaveLength(2);
+    expect(docRows[0]?.doctorName).toBe("Dr. Sharma");
+
+    const topRows = buildTopMedicinesReport(invoices, products, { limit: 10, sortBy: "qty" });
+    expect(topRows[0]?.productName).toBe("Dolo 650");
+    expect(topRows[0]?.rank).toBe(1);
+    expect(topRows[0]?.qtySold).toBe(5);
+  });
+
+  it("builds user-wise daily collection report grouped by cashier and payment mode", () => {
+    const members: TeamMember[] = [
+      {
+        businessId: "b-1",
+        userId: "u-1",
+        email: "cashier@store.com",
+        fullName: "Amit Counter",
+        roleId: null,
+        roleSlug: "cashier",
+        roleName: "Cashier",
+        isOwner: false,
+        status: "active",
+        createdAt: "",
+      },
+    ];
+    const payments: Payment[] = [
+      {
+        id: "pay-1",
+        businessId: "b-1",
+        direction: "in",
+        partyType: "customer",
+        partyId: null,
+        salesInvoiceId: "inv-1",
+        purchaseInvoiceId: null,
+        amount: 500,
+        mode: "cash",
+        reference: null,
+        paymentDate: "2026-12-17",
+        notes: null,
+        status: "posted",
+        createdBy: "u-1",
+        createdAt: "",
+      },
+      {
+        id: "pay-2",
+        businessId: "b-1",
+        direction: "in",
+        partyType: "customer",
+        partyId: null,
+        salesInvoiceId: "inv-2",
+        purchaseInvoiceId: null,
+        amount: 300,
+        mode: "upi",
+        reference: null,
+        paymentDate: "2026-12-17",
+        notes: null,
+        status: "posted",
+        createdBy: "u-1",
+        createdAt: "",
+      },
+    ];
+
+    const report = buildUserDailyCollectionReport(payments, members, {
+      from: "2026-12-17",
+      to: "2026-12-17",
+    });
+    expect(report.summaries).toHaveLength(1);
+    expect(report.summaries[0]).toMatchObject({
+      userName: "Amit Counter",
+      cashIn: 500,
+      upiIn: 300,
+      totalIn: 800,
+      netCollection: 800,
     });
   });
 });

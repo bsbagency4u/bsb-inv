@@ -830,6 +830,7 @@ export function mapPayment(row: Payment, allocations: PaymentAllocationModel[] =
     status,
     cancelledAt: row.cancelled_at ?? null,
     cancelledBy: row.cancelled_by ?? null,
+    createdBy: (row as { created_by?: string | null }).created_by ?? null,
     allocations,
     createdAt: row.created_at,
   };

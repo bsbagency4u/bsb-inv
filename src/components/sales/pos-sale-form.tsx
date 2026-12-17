@@ -109,6 +109,12 @@ function walkInNameFromNotes(notes: string | null): string | null {
   return match?.[1]?.trim() || null;
 }
 
+function doctorNameFromNotes(notes: string | null): string | null {
+  if (!notes) return null;
+  const match = notes.match(/^Doctor:\s*(.+)$/m);
+  return match?.[1]?.trim() || null;
+}
+
 export function PosSaleForm({
   title = "Point of Sale",
   description = "Record a sale. Drafts do not reduce stock; completing the sale does.",
@@ -128,6 +134,7 @@ export function PosSaleForm({
   const [customerMode, setCustomerMode] = React.useState<CustomerMode>("walkin");
   const [customerId, setCustomerId] = React.useState<string | null>(null);
   const [walkInName, setWalkInName] = React.useState("");
+  const [doctorName, setDoctorName] = React.useState("");
   const [invoiceDate, setInvoiceDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [warehouseId, setWarehouseId] = React.useState("");
   const [salesPersonId, setSalesPersonId] = React.useState("");
@@ -349,6 +356,7 @@ export function PosSaleForm({
       setCustomerId(null);
       setWalkInName(walkInNameFromNotes(loadedInvoice.notes) ?? "");
     }
+    setDoctorName(doctorNameFromNotes(loadedInvoice.notes) ?? "");
     setNotes(loadedInvoice.notes);
     setInvoiceDiscountKind("amount");
     setInvoiceDiscountValue(String(loadedInvoice.discount ?? 0));
@@ -760,6 +768,7 @@ export function PosSaleForm({
       const services = getClientServices();
       const salesperson = (team?.members ?? []).find((member) => member.userId === salesPersonValue);
       const extraNotes = [
+        doctorName.trim() ? `Doctor: ${doctorName.trim()}` : null,
         salesperson ? `Sales person: ${salesperson.fullName || salesperson.email}` : null,
         warehouseValue ? `Warehouse: ${(warehouses ?? []).find((w) => w.id === warehouseValue)?.name ?? warehouseValue}` : null,
         attachmentNames.length > 0 ? `Attachments: ${attachmentNames.join(", ")}` : null,
@@ -1056,6 +1065,17 @@ export function PosSaleForm({
               </div>
               {customerMode === "walkin" ? (
                 <p className="text-xs text-muted-foreground">No customer account will be created.</p>
+              ) : null}
+              {tracksBatches ? (
+                <Field label="Prescribing Doctor (optional)" htmlFor="pos-doctor">
+                  <Input
+                    id="pos-doctor"
+                    value={doctorName}
+                    onChange={(event) => setDoctorName(event.target.value)}
+                    placeholder="e.g. Dr. Sharma"
+                    className={controlClass}
+                  />
+                </Field>
               ) : null}
               {customer ? (
                 <div className="grid gap-2 rounded-md border border-border bg-surface-subtle px-3 py-2.5 text-sm sm:grid-cols-2">
