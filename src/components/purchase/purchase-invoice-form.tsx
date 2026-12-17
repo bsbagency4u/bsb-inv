@@ -10,6 +10,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ExpiryDateInput } from "@/components/ui/expiry-date-input";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/ui/field";
@@ -1123,12 +1124,11 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
                               </TableCell>
                             ) : null}
                             {tracksBatches ? (
-                              <TableCell className="min-w-[132px] align-middle py-3">
-                                <Input
-                                  type="date"
+                              <TableCell className="min-w-[110px] align-middle py-3">
+                                <ExpiryDateInput
                                   value={line.expiryDate}
-                                  onChange={(event) => updateLine(line.key, { expiryDate: event.target.value })}
-                                  className={cn(controlClass, "min-w-[132px] px-3")}
+                                  onChange={(isoDate) => updateLine(line.key, { expiryDate: isoDate })}
+                                  className={cn(controlClass, "min-w-[104px] px-3")}
                                   aria-label={`Expiry for ${product?.name ?? "product"}`}
                                 />
                               </TableCell>

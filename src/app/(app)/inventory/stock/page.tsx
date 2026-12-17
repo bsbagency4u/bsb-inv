@@ -20,6 +20,7 @@ import { Modal } from "@/components/ui/modal";
 import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { ExpiryDateInput } from "@/components/ui/expiry-date-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
@@ -600,12 +601,11 @@ export default function StockPage() {
                   </Field>
                 ) : null}
                 {tracksBatches ? (
-                  <Field label="Expiry date" htmlFor="stock-expiry">
-                    <Input
+                  <Field label="Expiry (MM-YY)" htmlFor="stock-expiry">
+                    <ExpiryDateInput
                       id="stock-expiry"
-                      type="date"
                       value={form.expiryDate}
-                      onChange={(event) => setForm((f) => ({ ...f, expiryDate: event.target.value }))}
+                      onChange={(isoDate) => setForm((f) => ({ ...f, expiryDate: isoDate }))}
                     />
                   </Field>
                 ) : null}

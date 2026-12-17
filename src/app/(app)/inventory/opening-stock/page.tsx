@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ExpiryDateInput } from "@/components/ui/expiry-date-input";
 import { Select } from "@/components/ui/select";
 import { Field } from "@/components/ui/field";
 import { Combobox } from "@/components/ui/combobox";
@@ -417,11 +418,10 @@ export default function OpeningStockPage() {
                           ) : null}
                           {tracksBatches ? (
                             <TableCell className="py-3">
-                              <Input
-                                type="date"
+                              <ExpiryDateInput
                                 value={row.expiryDate}
-                                onChange={(event) => updateRow(row.key, { expiryDate: event.target.value })}
-                                className={cn(controlClass, "min-w-[132px] px-3")}
+                                onChange={(isoDate) => updateRow(row.key, { expiryDate: isoDate })}
+                                className={cn(controlClass, "min-w-[104px] px-3")}
                               />
                             </TableCell>
                           ) : null}
