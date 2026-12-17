@@ -55,10 +55,10 @@ import {
   getProductAttributesForType,
 } from "@/config/business-types";
 import {
-  calculateDealFreeQty,
   effectiveUnitCost,
   formatDealSummary,
-  parseDealRatio,
+  resolvePurchaseScheme,
+  type PurchaseSchemeMode,
 } from "@/lib/purchase-deals";
 import {
   convertLine,
@@ -83,6 +83,7 @@ interface PurchaseLine {
   key: string;
   productId: string;
   variantId: string | null;
+  purchaseScheme: PurchaseSchemeMode;
   quantity: number;
   freeQuantity: number;
   dealLabel: string;
@@ -345,11 +346,24 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
         const product = productById.get(item.productId);
         const packaging = packagingFromProduct(product ?? { unit: "pcs" });
         const batch = item.batchId ? batchById.get(item.batchId) : undefined;
+        const schemeMode: PurchaseSchemeMode =
+          item.purchaseScheme === "deal" || item.purchaseScheme === "free_qty"
+            ? item.purchaseScheme
+            : item.dealLabel
+              ? "deal"
+              : (item.freeQuantity ?? 0) > 0
+                ? "free_qty"
+                : "normal";
+        const enteredQty =
+          schemeMode === "deal"
+            ? (item.totalReceivedQuantity ?? item.quantity + (item.freeQuantity ?? 0))
+            : item.quantity;
         return {
           key: newLineKey(),
           productId: item.productId,
           variantId: item.variantId ?? null,
-          quantity: item.quantity,
+          purchaseScheme: schemeMode,
+          quantity: enteredQty,
           freeQuantity: item.freeQuantity ?? 0,
           dealLabel: item.dealLabel ?? "",
           unitKind: unitKindFromSaleUnit(item.saleUnit, packaging),
@@ -382,8 +396,14 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
         lines.map((line) => {
           const product = productById.get(line.productId);
           const packaging = packagingFromProduct(product ?? { unit: "pcs" });
-          const converted = convertLine({
+          const resolved = resolvePurchaseScheme({
+            mode: line.purchaseScheme,
             quantity: line.quantity,
+            freeQuantity: line.freeQuantity,
+            dealLabel: line.dealLabel,
+          });
+          const converted = convertLine({
+            quantity: resolved.billedQuantity,
             unitKind: line.unitKind,
             rateBasis: line.rateBasis,
             unitPrice: line.unitPrice,
@@ -439,16 +459,23 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
     lines: lines.map((line, index) => {
       const product = productById.get(line.productId);
       const packaging = packagingFromProduct(product ?? { unit: "pcs" });
+      const resolved = resolvePurchaseScheme({
+        mode: line.purchaseScheme,
+        quantity: line.quantity,
+        freeQuantity: line.freeQuantity,
+        dealLabel: line.dealLabel,
+      });
+      const unitCode = line.unitKind === "pack" && packaging.packUnit ? packaging.packUnit : packaging.unit;
       return {
         name: product?.name ?? "Item",
         description:
-          line.freeQuantity > 0
-            ? `Deal: ${formatDealSummary(line.quantity, line.freeQuantity, line.unitKind === "pack" && packaging.packUnit ? packaging.packUnit : packaging.unit)}`
+          resolved.totalFreeQuantity > 0
+            ? `${resolved.mode === "deal" ? `Deal ${resolved.dealLabel ?? ""}` : "Free Qty"}: ${formatDealSummary(resolved.billedQuantity, resolved.totalFreeQuantity, unitCode)}`
             : null,
         sku: product?.sku ?? null,
         hsn: product?.hsn ?? taxDefaults?.defaultHsnCode ?? null,
         batchNo: line.batchNo.trim() || null,
-        quantity: line.quantity,
+        quantity: resolved.billedQuantity,
         unit: line.unitKind === "pack" ? packaging.packUnit : packaging.unit,
         unitPrice: line.unitPrice,
         discount: line.discount,
@@ -487,6 +514,7 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
       key: newLineKey(),
       productId: product.id,
       variantId: variant?.id ?? null,
+      purchaseScheme: "normal",
       quantity: 1,
       freeQuantity: 0,
       dealLabel: "",
@@ -534,14 +562,13 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
       current.map((line) => {
         if (line.key !== key) return line;
         const next = { ...line, ...patch };
-        if (
-          patch.freeQuantity === undefined &&
-          (patch.quantity !== undefined || patch.dealLabel !== undefined)
-        ) {
-          const parsed = parseDealRatio(next.dealLabel);
-          if (parsed) {
-            next.freeQuantity = calculateDealFreeQty(next.quantity, next.dealLabel);
-          }
+        if (patch.purchaseScheme === "normal") {
+          next.freeQuantity = 0;
+          next.dealLabel = "";
+        } else if (patch.purchaseScheme === "deal") {
+          next.freeQuantity = 0;
+        } else if (patch.purchaseScheme === "free_qty") {
+          next.dealLabel = "";
         }
         return next;
       })
@@ -667,9 +694,10 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
         items: lines.map((line) => ({
           productId: line.productId,
           variantId: line.variantId,
+          purchaseScheme: supportsDeals ? line.purchaseScheme : "normal",
           quantity: line.quantity,
-          freeQuantity: supportsDeals ? Math.max(0, line.freeQuantity || 0) : 0,
-          dealLabel: supportsDeals ? line.dealLabel.trim() || null : null,
+          freeQuantity: supportsDeals && line.purchaseScheme === "free_qty" ? Math.max(0, line.freeQuantity || 0) : 0,
+          dealLabel: supportsDeals && line.purchaseScheme === "deal" ? line.dealLabel.trim() || null : null,
           unitKind: line.unitKind,
           rateBasis: line.rateBasis,
           unitPrice: line.unitPrice,
@@ -1115,9 +1143,9 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
                         {showsMrp ? <TableHead className="min-w-[110px] text-right">MRP</TableHead> : null}
                         <TableHead className="min-w-[110px]">Unit / Pack</TableHead>
                         <TableHead className="min-w-[120px]">Rate basis</TableHead>
-                        <TableHead className="min-w-[96px] text-right">Bill Qty</TableHead>
-                        {supportsDeals ? <TableHead className="min-w-[96px]">Deal</TableHead> : null}
-                        {supportsDeals ? <TableHead className="min-w-[88px] text-right">Free Qty</TableHead> : null}
+                        <TableHead className="min-w-[96px] text-right">Qty</TableHead>
+                        {supportsDeals ? <TableHead className="min-w-[120px]">Scheme</TableHead> : null}
+                        {supportsDeals ? <TableHead className="min-w-[160px]">Deal / Free Breakdown</TableHead> : null}
                         <TableHead className="min-w-[128px] text-right">Purchase Rate</TableHead>
                         <TableHead className="min-w-[110px] text-right">Discount</TableHead>
                         <TableHead className="min-w-[120px] text-right">Taxable</TableHead>
@@ -1261,61 +1289,109 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
                                 );
                               })()}
                             </TableCell>
-                            <TableCell className="min-w-[96px] align-middle py-3">
-                              <Input
-                                type="number"
-                                step="any"
-                                min={0}
-                                value={line.quantity}
-                                onChange={(event) =>
-                                  updateLine(line.key, { quantity: Math.max(0, Number(event.target.value) || 0) })
-                                }
-                                className={cn(controlClass, "min-w-[88px] px-3 text-right tabular-nums")}
-                                aria-label={`Quantity for ${product?.name ?? "product"}`}
-                              />
-                            </TableCell>
-                            {supportsDeals ? (
-                              <TableCell className="min-w-[96px] align-middle py-3">
-                                <Input
-                                  value={line.dealLabel}
-                                  onChange={(event) => updateLine(line.key, { dealLabel: event.target.value })}
-                                  placeholder="10+2"
-                                  className={cn(controlClass, "min-w-[88px] px-3 tabular-nums")}
-                                  aria-label={`Deal scheme for ${product?.name ?? "product"}`}
-                                />
-                              </TableCell>
-                            ) : null}
-                            {supportsDeals ? (
-                              <TableCell className="min-w-[88px] align-middle py-3">
-                                <Input
-                                  type="number"
-                                  step="any"
-                                  min={0}
-                                  value={line.freeQuantity}
-                                  onChange={(event) =>
-                                    updateLine(line.key, {
-                                      freeQuantity: Math.max(0, Number(event.target.value) || 0),
-                                    })
-                                  }
-                                  className={cn(controlClass, "min-w-[80px] px-3 text-right tabular-nums")}
-                                  aria-label={`Free quantity for ${product?.name ?? "product"}`}
-                                />
-                                {line.freeQuantity > 0 ? (
-                                  <p className="mt-1 text-[11px] text-muted-foreground text-right tabular-nums whitespace-nowrap">
-                                    Eff.{" "}
-                                    {formatCurrency(
-                                      effectiveUnitCost({
-                                        billedQty: line.quantity,
-                                        freeQty: line.freeQuantity,
-                                        unitPrice: line.unitPrice,
-                                        discount: line.discount,
-                                      }),
-                                      currency
-                                    )}
-                                  </p>
-                                ) : null}
-                              </TableCell>
-                            ) : null}
+                            {(() => {
+                              const resolved = resolvePurchaseScheme({
+                                mode: supportsDeals ? line.purchaseScheme : "normal",
+                                quantity: line.quantity,
+                                freeQuantity: line.freeQuantity,
+                                dealLabel: line.dealLabel,
+                              });
+                              return (
+                                <>
+                                  <TableCell className="min-w-[96px] align-middle py-3">
+                                    <Input
+                                      type="number"
+                                      step="any"
+                                      min={0}
+                                      value={line.quantity}
+                                      onChange={(event) =>
+                                        updateLine(line.key, { quantity: Math.max(0, Number(event.target.value) || 0) })
+                                      }
+                                      className={cn(controlClass, "min-w-[88px] px-3 text-right tabular-nums")}
+                                      aria-label={`Quantity for ${product?.name ?? "product"}`}
+                                    />
+                                    <p className="mt-1 text-[10px] text-muted-foreground text-right">
+                                      {line.purchaseScheme === "deal" ? "Total incl. deal" : "Billed qty"}
+                                    </p>
+                                  </TableCell>
+                                  {supportsDeals ? (
+                                    <TableCell className="min-w-[120px] align-middle py-3">
+                                      <Select
+                                        value={line.purchaseScheme}
+                                        onChange={(event) =>
+                                          updateLine(line.key, {
+                                            purchaseScheme: event.target.value as PurchaseSchemeMode,
+                                          })
+                                        }
+                                        aria-label={`Purchase scheme for ${product?.name ?? "product"}`}
+                                        className={cn(controlClass, "min-w-[112px] px-2")}
+                                      >
+                                        <option value="normal">Normal</option>
+                                        <option value="deal">Deal (incl.)</option>
+                                        <option value="free_qty">Free Qty (+)</option>
+                                      </Select>
+                                    </TableCell>
+                                  ) : null}
+                                  {supportsDeals ? (
+                                    <TableCell className="min-w-[160px] align-middle py-3">
+                                      {line.purchaseScheme === "deal" ? (
+                                        <Input
+                                          value={line.dealLabel}
+                                          onChange={(event) => updateLine(line.key, { dealLabel: event.target.value })}
+                                          placeholder="10+2"
+                                          className={cn(controlClass, "min-w-[100px] px-3 tabular-nums")}
+                                          aria-label={`Deal ratio for ${product?.name ?? "product"}`}
+                                        />
+                                      ) : line.purchaseScheme === "free_qty" ? (
+                                        <Input
+                                          type="number"
+                                          step="any"
+                                          min={0}
+                                          value={line.freeQuantity}
+                                          onChange={(event) =>
+                                            updateLine(line.key, {
+                                              freeQuantity: Math.max(0, Number(event.target.value) || 0),
+                                            })
+                                          }
+                                          placeholder="Free qty"
+                                          className={cn(controlClass, "min-w-[100px] px-3 text-right tabular-nums")}
+                                          aria-label={`Manual free quantity for ${product?.name ?? "product"}`}
+                                        />
+                                      ) : (
+                                        <span className="text-xs text-muted-foreground">Standard</span>
+                                      )}
+                                      <div className="mt-1 flex flex-wrap gap-1.5 text-[11px] tabular-nums">
+                                        <span className="rounded bg-muted px-1.5 py-0.5">
+                                          Bill: {resolved.billedQuantity}
+                                        </span>
+                                        {resolved.totalFreeQuantity > 0 ? (
+                                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">
+                                            {line.purchaseScheme === "deal" ? "Deal" : "Free"}: {resolved.totalFreeQuantity}
+                                          </span>
+                                        ) : null}
+                                        <span className="rounded bg-muted px-1.5 py-0.5 font-medium">
+                                          Stk: {resolved.totalReceivedQuantity}
+                                        </span>
+                                      </div>
+                                      {resolved.totalFreeQuantity > 0 ? (
+                                        <p className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                                          Eff.{" "}
+                                          {formatCurrency(
+                                            effectiveUnitCost({
+                                              billedQty: resolved.billedQuantity,
+                                              freeQty: resolved.totalFreeQuantity,
+                                              unitPrice: line.unitPrice,
+                                              discount: line.discount,
+                                            }),
+                                            currency
+                                          )}
+                                        </p>
+                                      ) : null}
+                                    </TableCell>
+                                  ) : null}
+                                </>
+                              );
+                            })()}
                             <TableCell className="min-w-[128px] align-middle py-3">
                               <Input
                                 type="number"

@@ -52,7 +52,11 @@ export interface PurchaseDealReportRow {
   productId: string;
   productName: string;
   billedQty: number;
+  dealQty: number;
+  manualFreeQty: number;
   freeQty: number;
+  totalReceivedQty: number;
+  effectiveLandingRate: number;
   dealLabel: string | null;
   unit: string;
   unitPrice: number;
@@ -255,6 +259,15 @@ export function buildPurchaseDealsReport(
       const freeQty = item.freeQuantity ?? 0;
       if (options.dealsOnly && freeQty <= 0 && !item.dealLabel) continue;
       const product = productById.get(item.productId);
+      const isDeal = item.purchaseScheme === "deal" || Boolean(item.dealLabel);
+      const dealQty = isDeal ? freeQty : 0;
+      const manualFreeQty = !isDeal ? freeQty : 0;
+      const totalReceivedQty =
+        item.totalReceivedQuantity ?? item.quantity + freeQty;
+      const totalBaseQty = (item.baseQuantity ?? item.quantity) + (item.freeBaseQuantity ?? freeQty);
+      const fallbackRate =
+        totalBaseQty > 0 ? Math.round((item.taxableAmount / totalBaseQty) * 10000) / 10000 : item.unitPrice;
+      const effectiveLandingRate = item.effectiveLandingRate ?? fallbackRate;
       const freeSavings = Math.round(freeQty * item.unitPrice * 100) / 100;
 
       rows.push({
@@ -265,8 +278,12 @@ export function buildPurchaseDealsReport(
         productId: item.productId,
         productName: product?.name ?? item.productId,
         billedQty: item.quantity,
+        dealQty,
+        manualFreeQty,
         freeQty,
-        dealLabel: item.dealLabel ?? (freeQty > 0 ? `${item.quantity}+${freeQty}` : null),
+        totalReceivedQty,
+        effectiveLandingRate,
+        dealLabel: item.dealLabel ?? null,
         unit: item.saleUnit ?? product?.unit ?? "pcs",
         unitPrice: item.unitPrice,
         freeSavings,

@@ -2477,60 +2477,131 @@ describe("TransactionService", () => {
   });
 
   describe("purchase deals (MARG-style schemes)", () => {
-    it("bills and taxes only billed qty while adding billed + free qty to stock and computing effective batch cost", async () => {
+    it("TEST A & B — DEAL MODE: total qty includes deal qty, bills only paid qty, computes effective rate ₹8", async () => {
+      const product = await services.repos.products.createProduct("b-1", "u-1", {
+        name: "Dolo 650",
+        unit: "pcs",
+        gstRate: 0,
+        purchasePrice: 10,
+        salePrice: 15,
+        lowStockThreshold: 5,
+      });
+
+      const invA = await transactions.createPurchaseInvoice("b-1", "u-1", "PB-DEAL-A", {
+        items: [
+          {
+            productId: product.id,
+            purchaseScheme: "deal",
+            quantity: 10,
+            dealLabel: "10+2",
+            unitPrice: 10,
+            gstRate: 0,
+            batchNo: "B-A",
+          },
+        ],
+      });
+      expect(invA.items[0]?.quantity).toBe(8);
+      expect(invA.items[0]?.freeQuantity).toBe(2);
+      expect(invA.total).toBe(80);
+      let balances = await services.repos.products.listBalances("b-1", product.id);
+      expect(balances.reduce((s, b) => s + b.quantity, 0)).toBe(10);
+      let batches = await services.repos.products.listBatches("b-1", product.id);
+      expect(batches.find((b) => b.batchNo === "B-A")?.purchasePrice).toBe(8);
+
+      const invB = await transactions.createPurchaseInvoice("b-1", "u-1", "PB-DEAL-B", {
+        items: [
+          {
+            productId: product.id,
+            purchaseScheme: "deal",
+            quantity: 20,
+            dealLabel: "10+2",
+            unitPrice: 10,
+            gstRate: 0,
+            batchNo: "B-B",
+          },
+        ],
+      });
+      expect(invB.items[0]?.quantity).toBe(16);
+      expect(invB.items[0]?.freeQuantity).toBe(4);
+      expect(invB.total).toBe(160);
+      balances = await services.repos.products.listBalances("b-1", product.id);
+      expect(balances.reduce((s, b) => s + b.quantity, 0)).toBe(30);
+      batches = await services.repos.products.listBatches("b-1", product.id);
+      expect(batches.find((b) => b.batchNo === "B-B")?.purchasePrice).toBe(8);
+    });
+
+    it("TEST C & D — MANUAL FREE QTY MODE with GST, STRIP/PCS conversion, return, and retry idempotency", async () => {
       const product = await services.repos.products.createProduct("b-1", "u-1", {
         name: "Paracetamol 500mg",
-        unit: "tab",
+        unit: "pcs",
         packUnit: "strip",
         unitsPerPack: 10,
-        gstRate: 12,
+        gstRate: 5,
         purchasePrice: 100,
         salePrice: 15,
         lowStockThreshold: 10,
       });
 
-      const invoice = await transactions.createPurchaseInvoice("b-1", "u-1", "PB-DEAL-1", {
+      const invoice = await transactions.createPurchaseInvoice("b-1", "u-1", "PB-FREE-C", {
         items: [
           {
             productId: product.id,
+            purchaseScheme: "free_qty",
             quantity: 10,
             freeQuantity: 2,
-            dealLabel: "10+2",
             unitKind: "pack",
             rateBasis: "pack",
             unitPrice: 100,
-            gstRate: 12,
+            gstRate: 5,
             batchNo: "B-102",
             mrp: 150,
           },
         ],
       });
 
-      // Billed 10 strips @ 100 = 1000 + 12% GST = 1120 (free 2 strips are not billed)
+      // Billed 10 strips @ 100 = 1000 + 5% GST = 1050 (free 2 strips are additional)
       expect(invoice.subtotal).toBe(1000);
-      expect(invoice.taxTotal).toBe(120);
-      expect(invoice.total).toBe(1120);
+      expect(invoice.taxTotal).toBe(50);
+      expect(invoice.total).toBe(1050);
+      expect(invoice.items[0]?.quantity).toBe(10);
       expect(invoice.items[0]?.freeQuantity).toBe(2);
       expect(invoice.items[0]?.freeBaseQuantity).toBe(20);
-      expect(invoice.items[0]?.dealLabel).toBe("10+2");
 
-      // Total stock IN = (10 + 2) * 10 = 120 tablets
-      const balances = await services.repos.products.listBalances("b-1", product.id);
-      const totalStock = balances.reduce((sum, b) => sum + b.quantity, 0);
-      expect(totalStock).toBe(120);
+      // Total stock IN = (10 + 2) * 10 = 120 pcs
+      let balances = await services.repos.products.listBalances("b-1", product.id);
+      expect(balances.reduce((sum, b) => sum + b.quantity, 0)).toBe(120);
 
-      // Effective batch cost per tablet = 1000 / 120 = 8.3333
+      // Effective batch cost per pc (ITC eligible excludes GST): 1000 / 120 = 8.3333
       const batches = await services.repos.products.listBatches("b-1", product.id);
       expect(batches[0]?.purchasePrice).toBeCloseTo(8.3333, 4);
+
+      // Purchase Return referencing original bill & batch with separate paid + free qty
+      const ret = await transactions.createPurchaseReturn("b-1", "u-1", "PR-1", {
+        purchaseInvoiceId: invoice.id,
+        items: [
+          {
+            productId: product.id,
+            batchId: batches[0]?.id ?? null,
+            quantity: 1,
+            freeQuantity: 1,
+            unitKind: "pack",
+            rateBasis: "pack",
+            unitCost: 100,
+          },
+        ],
+      });
+      expect(ret.total).toBe(100); // Credit note only on paid qty
+      balances = await services.repos.products.listBalances("b-1", product.id);
+      expect(balances.reduce((sum, b) => sum + b.quantity, 0)).toBe(100); // 120 - (10 + 10) = 100
     });
 
-    it("adds billed + free qty to stock when completing a draft purchase bill", async () => {
+    it("adds billed + free qty to stock once when completing a draft purchase bill (retry-safe)", async () => {
       const product = await services.repos.products.createProduct("b-1", "u-1", {
         name: "Amoxicillin 250mg",
         unit: "cap",
         packUnit: "strip",
         unitsPerPack: 10,
-        gstRate: 12,
+        gstRate: 5,
         purchasePrice: 80,
         salePrice: 12,
         lowStockThreshold: 10,
@@ -2541,13 +2612,13 @@ describe("TransactionService", () => {
         items: [
           {
             productId: product.id,
+            purchaseScheme: "free_qty",
             quantity: 20,
             freeQuantity: 3,
-            dealLabel: "20+3",
             unitKind: "pack",
             rateBasis: "pack",
             unitPrice: 80,
-            gstRate: 12,
+            gstRate: 5,
           },
         ],
       });
@@ -2556,6 +2627,7 @@ describe("TransactionService", () => {
       expect(balances.reduce((sum, b) => sum + b.quantity, 0)).toBe(0);
 
       await transactions.completePurchaseInvoice("b-1", "u-1", draft.id);
+      await transactions.completePurchaseInvoice("b-1", "u-1", draft.id); // retry must not double-post
       balances = await services.repos.products.listBalances("b-1", product.id);
       expect(balances.reduce((sum, b) => sum + b.quantity, 0)).toBe(230);
     });

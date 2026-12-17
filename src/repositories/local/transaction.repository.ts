@@ -65,8 +65,12 @@ const lineToModel = (item: LineItemInput): LineItem => {
 
 const lineToPurchaseModel = (item: LineItemInput): LineItem => ({
   ...lineToModel(item),
+  purchaseScheme: item.purchaseScheme ?? "normal",
   freeQuantity: item.freeQuantity ?? 0,
   freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+  totalReceivedQuantity:
+    item.totalReceivedQuantity ?? item.quantity + (item.freeQuantity ?? 0),
+  effectiveLandingRate: item.effectiveLandingRate ?? null,
   dealLabel: item.dealLabel ?? null,
   receivedQuantity: undefined,
 });
@@ -666,7 +670,9 @@ export class LocalTransactionRepository implements TransactionRepository {
       items: items.map((item) => ({
         productId: item.productId,
         variantId: item.variantId ?? null,
+        batchId: item.batchId ?? null,
         quantity: item.quantity,
+        freeQuantity: item.freeQuantity ?? 0,
         unitCost: item.unitPrice,
       })),
       createdAt: new Date().toISOString(),

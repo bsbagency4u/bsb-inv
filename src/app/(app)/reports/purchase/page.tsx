@@ -98,14 +98,17 @@ export default function PurchaseDealsReportPage() {
       "Supplier",
       "Product",
       "Billed Qty",
-      "Free Qty",
+      "Deal Qty",
+      "Manual Free Qty",
+      "Total Received Qty",
       "Deal",
       "Unit",
       "Rate",
+      "Effective Landing Rate",
       "Free Savings",
       "Taxable",
       "GST",
-      "Total",
+      "Purchase Value",
     ];
     const lines = [
       header.join(","),
@@ -116,10 +119,13 @@ export default function PurchaseDealsReportPage() {
           `"${r.supplierName.replace(/"/g, '""')}"`,
           `"${r.productName.replace(/"/g, '""')}"`,
           r.billedQty,
-          r.freeQty,
+          r.dealQty,
+          r.manualFreeQty,
+          r.totalReceivedQty,
           `"${r.dealLabel ?? ""}"`,
           r.unit,
           r.unitPrice,
+          r.effectiveLandingRate,
           r.freeSavings,
           r.taxableAmount,
           r.taxAmount,
@@ -254,11 +260,13 @@ export default function PurchaseDealsReportPage() {
                   <TableHead>Supplier</TableHead>
                   <TableHead>Product</TableHead>
                   <TableHead className="text-right">Billed</TableHead>
-                  <TableHead className="text-right">Free</TableHead>
+                  <TableHead className="text-right">Deal Qty</TableHead>
+                  <TableHead className="text-right">Manual Free</TableHead>
+                  <TableHead className="text-right">Total Recd</TableHead>
                   <TableHead>Deal</TableHead>
                   <TableHead className="text-right">Rate</TableHead>
-                  <TableHead className="text-right">Savings</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
+                  <TableHead className="text-right">Eff. Rate</TableHead>
+                  <TableHead className="text-right">Purchase Value</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -272,7 +280,13 @@ export default function PurchaseDealsReportPage() {
                       {row.billedQty} {row.unit}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {row.freeQty > 0 ? `${row.freeQty} ${row.unit}` : "—"}
+                      {row.dealQty > 0 ? `${row.dealQty} ${row.unit}` : "—"}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {row.manualFreeQty > 0 ? `${row.manualFreeQty} ${row.unit}` : "—"}
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {row.totalReceivedQty} {row.unit}
                     </TableCell>
                     <TableCell>
                       {row.dealLabel ? <Badge variant="info">{row.dealLabel}</Badge> : "—"}
@@ -281,7 +295,7 @@ export default function PurchaseDealsReportPage() {
                       {formatCurrency(row.unitPrice, currency)}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {row.freeSavings > 0 ? formatCurrency(row.freeSavings, currency) : "—"}
+                      {formatCurrency(row.effectiveLandingRate, currency)}
                     </TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
                       {formatCurrency(row.total, currency)}

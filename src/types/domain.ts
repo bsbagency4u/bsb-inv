@@ -888,7 +888,14 @@ export interface PurchaseReceipt {
   receiptNo: string;
   receivedAt: string;
   notes: string | null;
-  items: Array<{ productId: string; variantId: string | null; quantity: number; unitCost: number }>;
+  items: Array<{
+    productId: string;
+    variantId: string | null;
+    batchId?: string | null;
+    quantity: number;
+    freeQuantity?: number;
+    unitCost: number;
+  }>;
   createdAt: string;
 }
 
@@ -902,7 +909,14 @@ export interface PurchaseReturn {
   reason: string | null;
   total: number;
   notes: string | null;
-  items: Array<{ productId: string; variantId: string | null; quantity: number; unitCost: number }>;
+  items: Array<{
+    productId: string;
+    variantId: string | null;
+    batchId?: string | null;
+    quantity: number;
+    freeQuantity?: number;
+    unitCost: number;
+  }>;
   createdAt: string;
 }
 
@@ -925,10 +939,16 @@ export interface LineItem {
   variantId?: string | null;
   batchId?: string | null;
   quantity: number;
-  /** Bonus/free quantity from MARG-style purchase deals (e.g. 10+2). */
+  /** Purchase scheme mode: normal, deal (total includes deal), or free_qty (manual additional free). */
+  purchaseScheme?: "normal" | "deal" | "free_qty";
+  /** Bonus/free quantity from MARG-style purchase deals or manual free qty. */
   freeQuantity?: number;
   /** Free quantity converted into base stock units. */
   freeBaseQuantity?: number | null;
+  /** Total received quantity in the entered purchase unit (billed + free/deal). */
+  totalReceivedQuantity?: number | null;
+  /** Effective landing rate per base stock unit after deals, discounts, and ITC policy. */
+  effectiveLandingRate?: number | null;
   /** Optional deal/scheme label (e.g. "10+2"). */
   dealLabel?: string | null;
   unitPrice: number;

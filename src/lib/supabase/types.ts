@@ -364,7 +364,9 @@ export type PurchaseReturnItem = {
   return_id: string;
   product_id: string | null;
   variant_id: string | null;
+  batch_id?: string | null;
   quantity: number;
+  free_quantity?: number | null;
   unit_cost: number;
 }
 
@@ -625,8 +627,11 @@ export type PurchaseInvoiceItem = {
   amount: number;
   sale_unit: string | null;
   base_quantity: number | null;
+  purchase_scheme?: string | null;
   free_quantity?: number | null;
   free_base_quantity?: number | null;
+  total_received_quantity?: number | null;
+  effective_landing_rate?: number | null;
   deal_label?: string | null;
   gst_supply_type?: string | null;
   hsn?: string | null;
@@ -672,8 +677,11 @@ export type SalesInvoiceItem = {
   amount: number;
   sale_unit: string | null;
   base_quantity: number | null;
+  purchase_scheme?: string | null;
   free_quantity?: number | null;
   free_base_quantity?: number | null;
+  total_received_quantity?: number | null;
+  effective_landing_rate?: number | null;
   deal_label?: string | null;
   gst_supply_type?: string | null;
   hsn?: string | null;

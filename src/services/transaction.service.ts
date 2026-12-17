@@ -30,6 +30,12 @@ import {
   type RateBasis,
 } from "@/lib/packaging";
 import { remainingForProduct } from "@/lib/purchase-receiving";
+import {
+  effectiveLandingRate,
+  parseDealRatio,
+  resolvePurchaseScheme,
+  type PurchaseSchemeMode,
+} from "@/lib/purchase-deals";
 import { allocateReturnToLots } from "@/lib/sales-return";
 import { settleTender } from "@/lib/tender";
 import {
@@ -79,10 +85,16 @@ export interface CartItemInput {
   expiryDate?: string | null;
   mrp?: number | null;
   quantity: number;
+  /** Purchase scheme mode: normal, deal (total includes deal), or free_qty (manual additional free). */
+  purchaseScheme?: PurchaseSchemeMode;
   /** Bonus/free quantity on purchase deals (e.g. 2 in a 10+2 scheme). */
   freeQuantity?: number;
   /** Free quantity converted into base stock units. */
   freeBaseQuantity?: number | null;
+  /** Total received quantity in entered purchase unit. */
+  totalReceivedQuantity?: number | null;
+  /** Effective landing rate per base stock unit after deals, discounts, and ITC policy. */
+  effectiveLandingRate?: number | null;
   /** Optional scheme/deal label (e.g. "10+2"). */
   dealLabel?: string | null;
   unitPrice: number;
@@ -190,7 +202,9 @@ export interface PurchaseReturnInput {
   items: Array<{
     productId: string;
     variantId?: string | null;
+    batchId?: string | null;
     quantity: number;
+    freeQuantity?: number;
     unitCost: number;
     unitKind?: "base" | "pack";
     rateBasis?: RateBasis;
@@ -455,8 +469,12 @@ export class TransactionService {
       amount: computed?.amount,
       saleUnit: item.saleUnit ?? null,
       baseQuantity: item.baseQuantity ?? item.quantity,
+      purchaseScheme: item.purchaseScheme ?? "normal",
       freeQuantity: item.freeQuantity ?? 0,
       freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+      totalReceivedQuantity:
+        item.totalReceivedQuantity ?? item.quantity + (item.freeQuantity ?? 0),
+      effectiveLandingRate: item.effectiveLandingRate ?? null,
       dealLabel: item.dealLabel ?? null,
       gstSupplyType: item.gstSupplyType ?? null,
       hsn: item.hsn ?? null,
@@ -472,8 +490,37 @@ export class TransactionService {
     const product = await this.repos.products.getProduct(businessId, item.productId);
     if (!product) throw AppError.notFound("Product not found.");
     const packaging = packagingFromProduct(product);
+    let schemeMode: PurchaseSchemeMode = item.purchaseScheme ?? "normal";
+    let inputQuantity = item.quantity;
+    let resolvedFreeQty = 0;
+    let resolvedDealLabel: string | null = null;
+    let totalReceivedQuantity = item.quantity;
+
+    if (mode === "purchase") {
+      if (!item.purchaseScheme) {
+        if (item.dealLabel?.trim()) schemeMode = "deal";
+        else if ((item.freeQuantity ?? 0) > 0) schemeMode = "free_qty";
+      }
+      if (item.freeQuantity != null && Number(item.freeQuantity) < 0) {
+        throw AppError.validation("Free quantity cannot be negative.");
+      }
+      if (schemeMode === "deal" && item.dealLabel?.trim() && !parseDealRatio(item.dealLabel)) {
+        throw AppError.validation("Enter a valid deal ratio such as 10+2.");
+      }
+      const resolved = resolvePurchaseScheme({
+        mode: schemeMode,
+        quantity: item.quantity,
+        freeQuantity: item.freeQuantity,
+        dealLabel: item.dealLabel,
+      });
+      inputQuantity = resolved.billedQuantity;
+      resolvedFreeQty = resolved.totalFreeQuantity;
+      resolvedDealLabel = resolved.dealLabel;
+      totalReceivedQuantity = resolved.totalReceivedQuantity;
+    }
+
     const converted = convertLine({
-      quantity: item.quantity,
+      quantity: inputQuantity,
       unitKind: item.unitKind,
       rateBasis: item.rateBasis,
       unitPrice: item.unitPrice,
@@ -484,36 +531,42 @@ export class TransactionService {
       const qtyError = validateSaleQuantity(item.quantity, packaging, converted.unitKind);
       if (qtyError) throw AppError.validation(qtyError);
     }
-    const baseQuantity = item.baseQuantity ?? converted.baseQuantity;
+    const baseQuantity =
+      mode === "purchase"
+        ? converted.baseQuantity
+        : item.baseQuantity ?? converted.baseQuantity;
     if (baseQuantity <= 0) {
       throw AppError.validation("Line items need a positive quantity and a valid price.");
     }
-    const freeQuantity = mode === "purchase" ? Math.max(0, Number(item.freeQuantity ?? 0)) : 0;
-    if (mode === "purchase" && item.freeQuantity != null && Number(item.freeQuantity) < 0) {
-      throw AppError.validation("Free quantity cannot be negative.");
-    }
     const freeBaseQuantity =
-      mode === "purchase" && freeQuantity > 0
-        ? item.freeBaseQuantity ?? toBaseQuantity(freeQuantity, converted.unitKind, packaging)
+      mode === "purchase" && resolvedFreeQty > 0
+        ? item.freeBaseQuantity ?? toBaseQuantity(resolvedFreeQty, converted.unitKind, packaging)
         : 0;
     const totalStockBaseQty = baseQuantity + freeBaseQuantity;
     const netLineCost = Math.max(0, converted.lineAmount - (item.discount ?? 0));
     const effectiveBaseUnitCost =
-      mode === "purchase" && totalStockBaseQty > 0 && (freeBaseQuantity > 0 || (item.discount ?? 0) > 0)
-        ? Math.round((netLineCost / totalStockBaseQty) * 10000) / 10000
+      mode === "purchase" && totalStockBaseQty > 0
+        ? effectiveLandingRate({
+            eligibleInventoryCost: netLineCost,
+            totalReceivedQuantity: totalStockBaseQty,
+          })
         : converted.baseUnitCost;
     const commercialRate =
       converted.quantity > 0 ? converted.lineAmount / converted.quantity : converted.unitPrice;
     return {
       ...item,
+      quantity: converted.quantity,
+      purchaseScheme: mode === "purchase" ? schemeMode : "normal",
       unitKind: converted.unitKind,
       rateBasis: converted.rateBasis,
       unitPrice: commercialRate,
       saleUnit: item.saleUnit ?? converted.saleUnit,
       baseQuantity,
-      freeQuantity,
+      freeQuantity: resolvedFreeQty,
       freeBaseQuantity,
-      dealLabel: mode === "purchase" ? item.dealLabel?.trim() || null : null,
+      totalReceivedQuantity,
+      dealLabel: mode === "purchase" ? resolvedDealLabel : null,
+      effectiveLandingRate: mode === "purchase" ? effectiveBaseUnitCost : null,
       baseUnitCost: effectiveBaseUnitCost,
       gstSupplyType: item.gstSupplyType ?? product.gstSupplyType,
       hsn: item.hsn ?? product.hsn,
@@ -1320,11 +1373,25 @@ export class TransactionService {
     );
     const pricedItems = gstResolved.items;
     const totals = this.gst.computeTotals(pricedItems, gstResolved.options);
+    const itcEligible = gstResolved.snapshot.itcEligible;
 
     const persistedItems: CartItemInput[] = [];
-    for (const item of pricedItems) {
-      const batchId = await this.ensurePurchaseBatch(businessId, item);
-      persistedItems.push({ ...item, batchId });
+    for (let index = 0; index < pricedItems.length; index += 1) {
+      const item = pricedItems[index];
+      const lineTotals = totals.lines[index];
+      const totalStockBaseQty = this.stockQuantity(item);
+      const eligibleCost = itcEligible ? lineTotals.taxableAmount : lineTotals.amount;
+      const landingRate = effectiveLandingRate({
+        eligibleInventoryCost: eligibleCost,
+        totalReceivedQuantity: totalStockBaseQty,
+      });
+      const enriched: CartItemInput = {
+        ...item,
+        effectiveLandingRate: landingRate,
+        baseUnitCost: landingRate,
+      };
+      const batchId = await this.ensurePurchaseBatch(businessId, enriched);
+      persistedItems.push({ ...enriched, batchId });
     }
 
     const invoice = await this.repos.transactions.createPurchaseInvoice(
@@ -1351,18 +1418,21 @@ export class TransactionService {
     );
 
     if (!asDraft) {
-      for (const item of persistedItems) {
-        await this.inventory.recordPurchaseMovement(
-          businessId,
-          userId,
-          item.productId,
-          item.variantId ?? null,
-          this.stockQuantity(item),
-          invoice.id,
-          "purchase_invoice",
-          input.warehouseId ?? null,
-          item.batchId ?? null
-        );
+      const existingMovements = await this.repos.products.listMovementsByReference(businessId, invoice.id);
+      if (!existingMovements.some((m) => m.movementType === "PURCHASE")) {
+        for (const item of persistedItems) {
+          await this.inventory.recordPurchaseMovement(
+            businessId,
+            userId,
+            item.productId,
+            item.variantId ?? null,
+            this.stockQuantity(item),
+            invoice.id,
+            "purchase_invoice",
+            input.warehouseId ?? null,
+            item.batchId ?? null
+          );
+        }
       }
     }
 
@@ -1400,18 +1470,21 @@ export class TransactionService {
       status: invoice.status,
     });
 
-    for (const item of invoice.items) {
-      await this.inventory.recordPurchaseMovement(
-        businessId,
-        userId,
-        item.productId,
-        item.variantId ?? null,
-        this.stockQuantity(item),
-        invoice.id,
-        "purchase_invoice",
-        warehouseId ?? null,
-        item.batchId ?? null
-      );
+    const existingMovements = await this.repos.products.listMovementsByReference(businessId, invoice.id);
+    if (!existingMovements.some((m) => m.movementType === "PURCHASE")) {
+      for (const item of invoice.items) {
+        await this.inventory.recordPurchaseMovement(
+          businessId,
+          userId,
+          item.productId,
+          item.variantId ?? null,
+          this.stockQuantity(item),
+          invoice.id,
+          "purchase_invoice",
+          warehouseId ?? null,
+          item.batchId ?? null
+        );
+      }
     }
     await this.repos.transactions.updatePurchaseInvoiceStatus(businessId, invoiceId, "unpaid");
 
@@ -1495,18 +1568,21 @@ export class TransactionService {
       )
     );
     if (!asDraft) {
-      for (const item of persistedItems) {
-        await this.inventory.recordPurchaseMovement(
-          businessId,
-          userId,
-          item.productId,
-          item.variantId ?? null,
-          this.stockQuantity(item),
-          invoice.id,
-          "purchase_invoice",
-          input.warehouseId ?? null,
-          item.batchId ?? null
-        );
+      const existingMovements = await this.repos.products.listMovementsByReference(businessId, invoice.id);
+      if (!existingMovements.some((m) => m.movementType === "PURCHASE")) {
+        for (const item of persistedItems) {
+          await this.inventory.recordPurchaseMovement(
+            businessId,
+            userId,
+            item.productId,
+            item.variantId ?? null,
+            this.stockQuantity(item),
+            invoice.id,
+            "purchase_invoice",
+            input.warehouseId ?? null,
+            item.batchId ?? null
+          );
+        }
       }
     }
     await this.auditDocument(
@@ -1604,18 +1680,39 @@ export class TransactionService {
     if (input.items.length === 0) {
       throw AppError.validation("Add at least one returned item.");
     }
-    const convertedItems = [];
+    const convertedItems: Array<{
+      productId: string;
+      variantId: string | null;
+      batchId: string | null;
+      quantity: number;
+      freeQuantity: number;
+      unitPrice: number;
+      baseQuantity: number;
+      freeBaseQuantity: number;
+    }> = [];
     for (const item of input.items) {
-      convertedItems.push(
-        await this.convertReturnItem(businessId, {
-          productId: item.productId,
-          variantId: item.variantId,
-          quantity: item.quantity,
-          unitPrice: item.unitCost,
-          unitKind: item.unitKind,
-          rateBasis: item.rateBasis,
-        })
-      );
+      const paid = await this.convertReturnItem(businessId, {
+        productId: item.productId,
+        variantId: item.variantId,
+        quantity: item.quantity,
+        unitPrice: item.unitCost,
+        unitKind: item.unitKind,
+        rateBasis: item.rateBasis,
+      });
+      const freeQty = Math.max(0, Number(item.freeQuantity ?? 0));
+      let freeBaseQty = 0;
+      if (freeQty > 0) {
+        const product = await this.repos.products.getProduct(businessId, item.productId);
+        if (!product) throw AppError.notFound("Product not found.");
+        const packaging = packagingFromProduct(product);
+        freeBaseQty = toBaseQuantity(freeQty, item.unitKind ?? "base", packaging);
+      }
+      convertedItems.push({
+        ...paid,
+        batchId: item.batchId ?? null,
+        freeQuantity: freeQty,
+        freeBaseQuantity: freeBaseQty,
+      });
     }
     const total = convertedItems.reduce(
       (sum, item) => sum + item.quantity * item.unitPrice,
@@ -1637,7 +1734,9 @@ export class TransactionService {
       convertedItems.map((item) => ({
         productId: item.productId,
         variantId: item.variantId ?? null,
+        batchId: item.batchId,
         quantity: item.quantity,
+        freeQuantity: item.freeQuantity,
         unitPrice: item.unitPrice,
       }))
     );
@@ -1648,8 +1747,10 @@ export class TransactionService {
         userId,
         item.productId,
         item.variantId ?? null,
-        -item.baseQuantity,
-        result.id
+        -(item.baseQuantity + item.freeBaseQuantity),
+        result.id,
+        null,
+        item.batchId
       );
     }
 

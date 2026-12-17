@@ -604,12 +604,14 @@ export function mapPurchaseReturn(row: PurchaseReturn): PurchaseReturnModel {
 }
 
 export function mapPurchaseReturnItem(
-  row: PurchaseReturnItem
+  row: PurchaseReturnItem & { batch_id?: string | null; free_quantity?: number | null }
 ): PurchaseReturnModel["items"][number] {
   return {
     productId: row.product_id ?? "",
     variantId: row.variant_id,
+    batchId: row.batch_id ?? null,
     quantity: asNumber(row.quantity),
+    freeQuantity: asNumber(row.free_quantity ?? 0),
     unitCost: asNumber(row.unit_cost),
   };
 }

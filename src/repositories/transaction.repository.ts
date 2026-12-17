@@ -49,8 +49,11 @@ export interface LineItemInput {
   variantId?: string | null;
   batchId?: string | null;
   quantity: number;
+  purchaseScheme?: "normal" | "deal" | "free_qty";
   freeQuantity?: number;
   freeBaseQuantity?: number | null;
+  totalReceivedQuantity?: number | null;
+  effectiveLandingRate?: number | null;
   dealLabel?: string | null;
   unitPrice: number;
   gstRate: number;
@@ -201,6 +204,8 @@ export interface ReturnItemInput {
   variantId?: string | null;
   quantity: number;
   unitPrice: number;
+  batchId?: string | null;
+  freeQuantity?: number;
 }
 
 export interface TransactionRepository {
@@ -320,8 +325,12 @@ const lineItemToPurchaseRow = (invoiceId: string, item: LineItemInput) => {
     amount: item.amount ?? taxable + tax,
     sale_unit: item.saleUnit ?? null,
     base_quantity: item.baseQuantity ?? item.quantity,
+    purchase_scheme: item.purchaseScheme ?? "normal",
     free_quantity: item.freeQuantity ?? 0,
     free_base_quantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+    total_received_quantity:
+      item.totalReceivedQuantity ?? item.quantity + (item.freeQuantity ?? 0),
+    effective_landing_rate: item.effectiveLandingRate ?? null,
     deal_label: item.dealLabel ?? null,
     gst_supply_type: item.gstSupplyType ?? null,
     hsn: item.hsn ?? null,
@@ -329,7 +338,14 @@ const lineItemToPurchaseRow = (invoiceId: string, item: LineItemInput) => {
   };
 };
 
-const PURCHASE_DEAL_COLUMNS = ["free_quantity", "free_base_quantity", "deal_label"];
+const PURCHASE_DEAL_COLUMNS = [
+  "purchase_scheme",
+  "free_quantity",
+  "free_base_quantity",
+  "total_received_quantity",
+  "effective_landing_rate",
+  "deal_label",
+];
 
 const lineItemToOrderRow = (orderId: string, item: LineItemInput) => ({
   purchase_order_id: orderId,
@@ -668,8 +684,11 @@ export class SupabaseTransactionRepository implements TransactionRepository {
     product_id: string | null;
     batch_id?: string | null;
     quantity: number;
+    purchase_scheme?: string | null;
     free_quantity?: number | null;
     free_base_quantity?: number | null;
+    total_received_quantity?: number | null;
+    effective_landing_rate?: number | null;
     deal_label?: string | null;
     unit_price: number;
     gst_rate: number;
@@ -687,8 +706,15 @@ export class SupabaseTransactionRepository implements TransactionRepository {
       variantId: null,
       batchId: row.batch_id ?? null,
       quantity: row.quantity,
+      purchaseScheme:
+        row.purchase_scheme === "deal" || row.purchase_scheme === "free_qty"
+          ? row.purchase_scheme
+          : "normal",
       freeQuantity: row.free_quantity ?? 0,
       freeBaseQuantity: row.free_base_quantity ?? row.free_quantity ?? 0,
+      totalReceivedQuantity:
+        row.total_received_quantity ?? row.quantity + (row.free_quantity ?? 0),
+      effectiveLandingRate: row.effective_landing_rate ?? null,
       dealLabel: row.deal_label ?? null,
       unitPrice: row.unit_price,
       gstRate: row.gst_rate,
@@ -1231,16 +1257,23 @@ export class SupabaseTransactionRepository implements TransactionRepository {
     if (error) throw error;
 
     if (items.length > 0) {
-      const { error: itemError } = await this.client.from("purchase_return_items").insert(
-        items.map((item) => ({
-          return_id: data.id,
-          product_id: item.productId,
-          variant_id: item.variantId ?? null,
-          quantity: item.quantity,
-          unit_cost: item.unitPrice,
-        }))
-      );
-      if (itemError) throw itemError;
+      const rows = items.map((item) => ({
+        return_id: data.id,
+        product_id: item.productId,
+        variant_id: item.variantId ?? null,
+        batch_id: item.batchId ?? null,
+        quantity: item.quantity,
+        free_quantity: item.freeQuantity ?? 0,
+        unit_cost: item.unitPrice,
+      }));
+      const first = await this.client.from("purchase_return_items").insert(rows);
+      if (first.error) {
+        if (!isMissingColumnError(first.error)) throw first.error;
+        const fallback = await this.client
+          .from("purchase_return_items")
+          .insert(rows.map((row) => omitColumns(row, ["batch_id", "free_quantity"])));
+        if (fallback.error) throw fallback.error;
+      }
     }
 
     return { ...mapPurchaseReturn(data), items: await this.fetchPurchaseReturnItems(data.id) };
