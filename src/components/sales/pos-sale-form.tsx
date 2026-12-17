@@ -41,7 +41,7 @@ import {
   normalizeGstSupplyType,
 } from "@/lib/gst";
 import { composePartyNotes } from "@/lib/pharmacy-compliance";
-import { normalizeError } from "@/lib/errors";
+import { AppError, normalizeError } from "@/lib/errors";
 import { autoOutputDocument, printDocument, type PrintDocumentModel } from "@/lib/invoice-print";
 import { DEFAULT_INVOICE } from "@/lib/invoice-settings";
 import { settleTender } from "@/lib/tender";
@@ -167,6 +167,7 @@ export function PosSaleForm({
   const [lockReasonOpen, setLockReasonOpen] = React.useState(false);
   const [pendingDraft, setPendingDraft] = React.useState(false);
   const [createCustomerOpen, setCreateCustomerOpen] = React.useState(false);
+  const [customerFieldErrors, setCustomerFieldErrors] = React.useState<Record<string, string[]>>({});
   const [newCustomer, setNewCustomer] = React.useState({
     name: "",
     phone: "",
@@ -909,6 +910,7 @@ export function PosSaleForm({
       return;
     }
     setCreatingCustomer(true);
+    setCustomerFieldErrors({});
     try {
       const values: PartyValues = {
         name,
@@ -946,9 +948,17 @@ export function PosSaleForm({
         state: "",
         pincode: "",
       });
+      setCustomerFieldErrors({});
       await queryClient.invalidateQueries({ queryKey: ["customers"] });
     } catch (err) {
-      toastError("Could not create customer", normalizeError(err).userMessage);
+      if (err instanceof AppError && err.details && typeof err.details === "object") {
+        const fields = err.details as Record<string, string[]>;
+        setCustomerFieldErrors(fields);
+        const firstMsg = Object.values(fields).flat()[0];
+        toastError("Could not create customer", firstMsg || normalizeError(err).userMessage);
+      } else {
+        toastError("Could not create customer", normalizeError(err).userMessage);
+      }
     } finally {
       setCreatingCustomer(false);
     }
@@ -1824,11 +1834,15 @@ export function PosSaleForm({
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="GSTIN" htmlFor="new-cust-gstin">
+            <Field label="GSTIN" htmlFor="new-cust-gstin" error={customerFieldErrors.gstin?.[0]}>
               <Input
                 id="new-cust-gstin"
                 value={newCustomer.gstin}
-                onChange={(event) => setNewCustomer((current) => ({ ...current, gstin: event.target.value }))}
+                invalid={Boolean(customerFieldErrors.gstin?.[0])}
+                onChange={(event) => {
+                  setNewCustomer((current) => ({ ...current, gstin: event.target.value }));
+                  setCustomerFieldErrors((prev) => ({ ...prev, gstin: [] }));
+                }}
               />
             </Field>
             <Field label="State" htmlFor="new-cust-state">
@@ -1838,11 +1852,15 @@ export function PosSaleForm({
                 onChange={(event) => setNewCustomer((current) => ({ ...current, state: event.target.value }))}
               />
             </Field>
-            <Field label="Pincode" htmlFor="new-cust-pincode">
+            <Field label="Pincode" htmlFor="new-cust-pincode" error={customerFieldErrors.pincode?.[0]}>
               <Input
                 id="new-cust-pincode"
                 value={newCustomer.pincode}
-                onChange={(event) => setNewCustomer((current) => ({ ...current, pincode: event.target.value }))}
+                invalid={Boolean(customerFieldErrors.pincode?.[0])}
+                onChange={(event) => {
+                  setNewCustomer((current) => ({ ...current, pincode: event.target.value }));
+                  setCustomerFieldErrors((prev) => ({ ...prev, pincode: [] }));
+                }}
               />
             </Field>
           </div>

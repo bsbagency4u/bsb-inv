@@ -46,7 +46,7 @@ import {
   extractPartyCompliance,
   type AccountGroup,
 } from "@/lib/pharmacy-compliance";
-import { normalizeError } from "@/lib/errors";
+import { AppError, normalizeError } from "@/lib/errors";
 import { cn, formatCurrency } from "@/lib/utils";
 import {
   businessShowsMrp,
@@ -156,6 +156,7 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
   const [notesOpen, setNotesOpen] = React.useState(false);
   const [createSupplierOpen, setCreateSupplierOpen] = React.useState(false);
   const [creatingSupplier, setCreatingSupplier] = React.useState(false);
+  const [supplierFieldErrors, setSupplierFieldErrors] = React.useState<Record<string, string[]>>({});
   const [newSupplier, setNewSupplier] = React.useState({
     name: "",
     phone: "",
@@ -768,6 +769,7 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
       return;
     }
     setCreatingSupplier(true);
+    setSupplierFieldErrors({});
     try {
       const values: PartyValues = {
         name,
@@ -806,9 +808,17 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
         pincode: "",
         paymentTerms: "",
       });
+      setSupplierFieldErrors({});
       await queryClient.invalidateQueries({ queryKey: ["suppliers"] });
     } catch (err) {
-      toastError("Could not create supplier", normalizeError(err).userMessage);
+      if (err instanceof AppError && err.details && typeof err.details === "object") {
+        const fields = err.details as Record<string, string[]>;
+        setSupplierFieldErrors(fields);
+        const firstMsg = Object.values(fields).flat()[0];
+        toastError("Could not create supplier", firstMsg || normalizeError(err).userMessage);
+      } else {
+        toastError("Could not create supplier", normalizeError(err).userMessage);
+      }
     } finally {
       setCreatingSupplier(false);
     }
@@ -1634,29 +1644,41 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
         }
       >
         <div className="space-y-3">
-          <Field label="Name" htmlFor="new-sup-name" required>
+          <Field label="Name" htmlFor="new-sup-name" required error={supplierFieldErrors.name?.[0]}>
             <Input
               id="new-sup-name"
               value={newSupplier.name}
-              onChange={(event) => setNewSupplier((current) => ({ ...current, name: event.target.value }))}
+              invalid={Boolean(supplierFieldErrors.name?.[0])}
+              onChange={(event) => {
+                setNewSupplier((current) => ({ ...current, name: event.target.value }));
+                setSupplierFieldErrors((prev) => ({ ...prev, name: [] }));
+              }}
               className={controlClass}
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Phone" htmlFor="new-sup-phone">
+            <Field label="Phone" htmlFor="new-sup-phone" error={supplierFieldErrors.phone?.[0]}>
               <Input
                 id="new-sup-phone"
                 value={newSupplier.phone}
-                onChange={(event) => setNewSupplier((current) => ({ ...current, phone: event.target.value }))}
+                invalid={Boolean(supplierFieldErrors.phone?.[0])}
+                onChange={(event) => {
+                  setNewSupplier((current) => ({ ...current, phone: event.target.value }));
+                  setSupplierFieldErrors((prev) => ({ ...prev, phone: [] }));
+                }}
                 className={controlClass}
               />
             </Field>
-            <Field label="Email" htmlFor="new-sup-email">
+            <Field label="Email" htmlFor="new-sup-email" error={supplierFieldErrors.email?.[0]}>
               <Input
                 id="new-sup-email"
                 type="email"
                 value={newSupplier.email}
-                onChange={(event) => setNewSupplier((current) => ({ ...current, email: event.target.value }))}
+                invalid={Boolean(supplierFieldErrors.email?.[0])}
+                onChange={(event) => {
+                  setNewSupplier((current) => ({ ...current, email: event.target.value }));
+                  setSupplierFieldErrors((prev) => ({ ...prev, email: [] }));
+                }}
                 className={controlClass}
               />
             </Field>
@@ -1695,11 +1717,15 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
               </Select>
             </Field>
           </div>
-          <Field label="GSTIN" htmlFor="new-sup-gstin">
+          <Field label="GSTIN" htmlFor="new-sup-gstin" error={supplierFieldErrors.gstin?.[0]}>
             <Input
               id="new-sup-gstin"
               value={newSupplier.gstin}
-              onChange={(event) => setNewSupplier((current) => ({ ...current, gstin: event.target.value }))}
+              invalid={Boolean(supplierFieldErrors.gstin?.[0])}
+              onChange={(event) => {
+                setNewSupplier((current) => ({ ...current, gstin: event.target.value }));
+                setSupplierFieldErrors((prev) => ({ ...prev, gstin: [] }));
+              }}
               placeholder="22AAAAA0000A1Z5"
               className={controlClass}
             />
@@ -1751,11 +1777,15 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
                 className={controlClass}
               />
             </Field>
-            <Field label="Pincode" htmlFor="new-sup-pincode">
+            <Field label="Pincode" htmlFor="new-sup-pincode" error={supplierFieldErrors.pincode?.[0]}>
               <Input
                 id="new-sup-pincode"
                 value={newSupplier.pincode}
-                onChange={(event) => setNewSupplier((current) => ({ ...current, pincode: event.target.value }))}
+                invalid={Boolean(supplierFieldErrors.pincode?.[0])}
+                onChange={(event) => {
+                  setNewSupplier((current) => ({ ...current, pincode: event.target.value }));
+                  setSupplierFieldErrors((prev) => ({ ...prev, pincode: [] }));
+                }}
                 className={controlClass}
               />
             </Field>
