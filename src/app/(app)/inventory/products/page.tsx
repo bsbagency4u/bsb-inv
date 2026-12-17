@@ -6,6 +6,7 @@ import { ImagePlus, Layers, Package, Pencil, Plus, Trash2, X } from "lucide-reac
 import { useSession } from "@/components/providers/session-provider";
 import { getClientServices } from "@/services";
 import { PageHeader } from "@/components/layout/page-header";
+import { LoadBusinessDefaultsButton } from "@/components/inventory/load-business-defaults-button";
 import { ProductForm } from "@/components/products/product-form";
 import { VariantForm } from "@/components/products/variant-form";
 import {
@@ -142,10 +143,13 @@ export default function ProductsPage() {
         title="Products"
         description="Your product catalogue with prices, GST and stock levels."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="size-4" />
-            Add product
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <LoadBusinessDefaultsButton />
+            <Button onClick={openCreate}>
+              <Plus className="size-4" />
+              Add product
+            </Button>
+          </div>
         }
       />
 

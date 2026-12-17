@@ -33,6 +33,23 @@ export interface DefaultBrandPreset {
   description: string;
 }
 
+export interface DefaultProductPreset {
+  name: string;
+  sku: string;
+  barcode: string;
+  unit: string;
+  packUnit?: string | null;
+  unitsPerPack?: number;
+  hsn: string;
+  gstRate: number;
+  purchasePrice: number;
+  salePrice: number;
+  mrp: number;
+  categoryName?: string;
+  brandName?: string;
+  attributes?: Record<string, string | number | boolean | null>;
+}
+
 export interface BusinessTypeDefinition {
   slug: string;
   label: string;
@@ -49,6 +66,8 @@ export interface BusinessTypeDefinition {
   defaultCategories?: DefaultCategoryPreset[];
   /** Global preset brands seeded on business creation or on demand. */
   defaultBrands?: DefaultBrandPreset[];
+  /** Global starter products (with barcodes) seeded on business creation or on demand. */
+  defaultProducts?: DefaultProductPreset[];
 }
 
 export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
@@ -132,6 +151,88 @@ export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
       { name: "GSK", description: "Vaccines, respiratory & OTC" },
       { name: "Pfizer", description: "Specialty & hospital medicines" },
       { name: "Himalaya Wellness", description: "Herbal & personal care" },
+    ],
+    defaultProducts: [
+      {
+        name: "Dolo 650 Tablet",
+        sku: "MED-DOLO650",
+        barcode: "8901234560013",
+        unit: "tab",
+        packUnit: "strip",
+        unitsPerPack: 15,
+        hsn: "3004",
+        gstRate: 12,
+        purchasePrice: 24,
+        salePrice: 2.2,
+        mrp: 33,
+        categoryName: "Tablets & Capsules",
+        brandName: "Cipla",
+        attributes: { manufacturer: "Micro Labs", schedule: "OTC" },
+      },
+      {
+        name: "Azithral 500 Tablet",
+        sku: "MED-AZI500",
+        barcode: "8901234560020",
+        unit: "tab",
+        packUnit: "strip",
+        unitsPerPack: 5,
+        hsn: "3004",
+        gstRate: 12,
+        purchasePrice: 92,
+        salePrice: 24,
+        mrp: 120,
+        categoryName: "Tablets & Capsules",
+        brandName: "Alkem Laboratories",
+        attributes: { manufacturer: "Alembic", schedule: "H" },
+      },
+      {
+        name: "Pan-D Capsule",
+        sku: "MED-PAND",
+        barcode: "8901234560037",
+        unit: "cap",
+        packUnit: "strip",
+        unitsPerPack: 15,
+        hsn: "3004",
+        gstRate: 12,
+        purchasePrice: 145,
+        salePrice: 13.5,
+        mrp: 204,
+        categoryName: "Tablets & Capsules",
+        brandName: "Alkem Laboratories",
+        attributes: { manufacturer: "Alkem Laboratories", schedule: "H" },
+      },
+      {
+        name: "Augmentin 625 Duo Tablet",
+        sku: "MED-AUG625",
+        barcode: "8901234560044",
+        unit: "tab",
+        packUnit: "strip",
+        unitsPerPack: 10,
+        hsn: "3004",
+        gstRate: 12,
+        purchasePrice: 165,
+        salePrice: 22,
+        mrp: 223,
+        categoryName: "Tablets & Capsules",
+        brandName: "GSK",
+        attributes: { manufacturer: "GSK", schedule: "H" },
+      },
+      {
+        name: "Benadryl Cough Syrup 150ml",
+        sku: "MED-BEN150",
+        barcode: "8901234560051",
+        unit: "btl",
+        packUnit: null,
+        unitsPerPack: 1,
+        hsn: "3004",
+        gstRate: 12,
+        purchasePrice: 98,
+        salePrice: 132,
+        mrp: 132,
+        categoryName: "Syrups & Suspensions",
+        brandName: "Abbott",
+        attributes: { manufacturer: "JNTL", schedule: "OTC" },
+      },
     ],
     productAttributes: [
       { key: "batch", label: "Batch No.", type: "text", group: "sourcing" },
@@ -262,12 +363,14 @@ export function getBusinessTypeDefaults(slug: string | null | undefined): {
   units: DefaultUnitPreset[];
   categories: DefaultCategoryPreset[];
   brands: DefaultBrandPreset[];
+  products: DefaultProductPreset[];
 } {
   const def = getBusinessType(slug);
   return {
     units: def.defaultUnits ?? [],
     categories: def.defaultCategories ?? [],
     brands: def.defaultBrands ?? [],
+    products: def.defaultProducts ?? [],
   };
 }
 

@@ -180,7 +180,7 @@ export class BusinessService {
 
     this.setActiveBusinessId(business.id);
     try {
-      await this.seedDefaultsInternal(business.id, business.type);
+      await this.seedDefaultsInternal(business.id, userId, business.type);
     } catch {
       // Non-fatal: partial/stubbed repos in tests or transient failures should not block business creation.
     }
@@ -196,18 +196,23 @@ export class BusinessService {
   }
 
   /**
-   * Idempotently seeds global preset units, GST-aligned categories, and brands
-   * for the business's configured type (e.g. Pharmacy).
+   * Idempotently seeds global preset units, GST-aligned categories, brands,
+   * and starter products for the business's configured type (e.g. Pharmacy).
    */
   async seedBusinessTypeDefaults(
     businessId: string,
     userId: string,
     businessType?: string | null
-  ): Promise<{ unitsCreated: number; categoriesCreated: number; brandsCreated: number }> {
+  ): Promise<{
+    unitsCreated: number;
+    categoriesCreated: number;
+    brandsCreated: number;
+    productsCreated: number;
+  }> {
     await this.auth.requirePermission(businessId, userId, "business.update");
     const business = await this.repos.businesses.getById(businessId);
     const slug = businessType ?? business?.type ?? "retail";
-    const result = await this.seedDefaultsInternal(businessId, slug);
+    const result = await this.seedDefaultsInternal(businessId, userId, slug);
     await this.audits.log({
       businessId,
       userId,
@@ -221,12 +226,19 @@ export class BusinessService {
 
   private async seedDefaultsInternal(
     businessId: string,
+    userId: string,
     businessType: string | null | undefined
-  ): Promise<{ unitsCreated: number; categoriesCreated: number; brandsCreated: number }> {
+  ): Promise<{
+    unitsCreated: number;
+    categoriesCreated: number;
+    brandsCreated: number;
+    productsCreated: number;
+  }> {
     const presets = getBusinessTypeDefaults(businessType);
     let unitsCreated = 0;
     let categoriesCreated = 0;
     let brandsCreated = 0;
+    let productsCreated = 0;
 
     if (presets.units.length > 0) {
       const existingUnits = await this.repos.inventory.listUnits(businessId);
@@ -240,38 +252,83 @@ export class BusinessService {
       }
     }
 
-    if (presets.categories.length > 0) {
+    const categoryMap = new Map<string, string>();
+    if (presets.categories.length > 0 || presets.products.length > 0) {
       const existingCategories = await this.repos.products.listCategories(businessId);
-      const existingNames = new Set(existingCategories.map((c) => c.name.trim().toLowerCase()));
+      for (const cat of existingCategories) {
+        categoryMap.set(cat.name.trim().toLowerCase(), cat.id);
+      }
       for (const cat of presets.categories) {
         const key = cat.name.trim().toLowerCase();
-        if (existingNames.has(key)) continue;
-        await this.repos.products.createCategory(businessId, {
+        if (categoryMap.has(key)) continue;
+        const created = await this.repos.products.createCategory(businessId, {
           name: cat.name,
           description: cat.description,
           parentId: null,
         });
-        existingNames.add(key);
+        categoryMap.set(key, created.id);
         categoriesCreated += 1;
       }
     }
 
-    if (presets.brands.length > 0) {
+    const brandMap = new Map<string, string>();
+    if (presets.brands.length > 0 || presets.products.length > 0) {
       const existingBrands = await this.repos.inventory.listBrands(businessId);
-      const existingNames = new Set(existingBrands.map((b) => b.name.trim().toLowerCase()));
+      for (const br of existingBrands) {
+        brandMap.set(br.name.trim().toLowerCase(), br.id);
+      }
       for (const brand of presets.brands) {
         const key = brand.name.trim().toLowerCase();
-        if (existingNames.has(key)) continue;
-        await this.repos.inventory.createBrand(businessId, {
+        if (brandMap.has(key)) continue;
+        const created = await this.repos.inventory.createBrand(businessId, {
           name: brand.name,
           description: brand.description,
         });
-        existingNames.add(key);
+        brandMap.set(key, created.id);
         brandsCreated += 1;
       }
     }
 
-    return { unitsCreated, categoriesCreated, brandsCreated };
+    if (presets.products.length > 0) {
+      const existingProducts = await this.repos.products.listProducts(businessId);
+      const existingNames = new Set(existingProducts.map((p) => p.name.trim().toLowerCase()));
+      const existingSkus = new Set(
+        existingProducts.map((p) => p.sku?.trim().toLowerCase()).filter(Boolean) as string[]
+      );
+      for (const item of presets.products) {
+        const nameKey = item.name.trim().toLowerCase();
+        const skuKey = item.sku.trim().toLowerCase();
+        if (existingNames.has(nameKey) || existingSkus.has(skuKey)) continue;
+        await this.repos.products.createProduct(businessId, userId, {
+          name: item.name,
+          sku: item.sku,
+          barcode: item.barcode,
+          categoryId: item.categoryName
+            ? categoryMap.get(item.categoryName.trim().toLowerCase()) ?? null
+            : null,
+          brandId: item.brandName
+            ? brandMap.get(item.brandName.trim().toLowerCase()) ?? null
+            : null,
+          unit: item.unit,
+          packUnit: item.packUnit ?? null,
+          unitsPerPack: item.unitsPerPack ?? 1,
+          hsn: item.hsn,
+          gstRate: item.gstRate,
+          purchasePrice: item.purchasePrice,
+          salePrice: item.salePrice,
+          mrp: item.mrp,
+          attributes: item.attributes ?? {},
+          trackInventory: true,
+          taxable: true,
+          gstSupplyType: "taxable",
+        });
+        existingNames.add(nameKey);
+        existingSkus.add(skuKey);
+        productsCreated += 1;
+      }
+    }
+
+    return { unitsCreated, categoriesCreated, brandsCreated, productsCreated };
   }
 
   async updateBusiness(

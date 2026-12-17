@@ -78,6 +78,8 @@ describe("business-types registry", () => {
     expect(defaults.units.some((u) => u.code === "tab")).toBe(true);
     expect(defaults.categories.some((c) => c.description.includes("HSN 3004"))).toBe(true);
     expect(defaults.brands.some((b) => b.name === "Cipla")).toBe(true);
+    expect(defaults.products).toHaveLength(5);
+    expect(defaults.products.every((p) => /^\d{13}$/.test(p.barcode))).toBe(true);
   });
 
   it("product form attributes omit dedicated MRP, GST, HSN, unit and barcode fields", () => {

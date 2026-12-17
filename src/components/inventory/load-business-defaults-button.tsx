@@ -21,7 +21,8 @@ export function LoadBusinessDefaultsButton() {
   const hasDefaults =
     defaults.units.length > 0 ||
     defaults.categories.length > 0 ||
-    defaults.brands.length > 0;
+    defaults.brands.length > 0 ||
+    defaults.products.length > 0;
 
   if (!business || !user || !hasDefaults) return null;
 
@@ -37,17 +38,23 @@ export function LoadBusinessDefaultsButton() {
         queryClient.invalidateQueries({ queryKey: ["brands"] }),
         queryClient.invalidateQueries({ queryKey: ["categories"] }),
         queryClient.invalidateQueries({ queryKey: ["units"] }),
+        queryClient.invalidateQueries({ queryKey: ["products"] }),
+        queryClient.invalidateQueries({ queryKey: ["products-with-stock"] }),
       ]);
-      const total = result.unitsCreated + result.categoriesCreated + result.brandsCreated;
+      const total =
+        result.unitsCreated +
+        result.categoriesCreated +
+        result.brandsCreated +
+        result.productsCreated;
       if (total === 0) {
         toastInfo(
           `${typeDef.label} defaults`,
-          "All preset units, categories, and brands are already present."
+          "All preset units, categories, brands, and starter products are already present."
         );
       } else {
         toastSuccess(
           `${typeDef.label} defaults loaded`,
-          `Added ${result.unitsCreated} unit(s), ${result.categoriesCreated} category(ies), and ${result.brandsCreated} brand(s).`
+          `Added ${result.unitsCreated} unit(s), ${result.categoriesCreated} category(ies), ${result.brandsCreated} brand(s), and ${result.productsCreated} product(s).`
         );
       }
     } catch (err) {

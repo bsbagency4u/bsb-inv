@@ -500,6 +500,7 @@ describe("BusinessService", () => {
     const units: Array<{ id: string; code: string; name: string }> = [];
     const categories: Array<{ id: string; name: string }> = [];
     const brands: Array<{ id: string; name: string }> = [];
+    const products: Array<{ id: string; name: string; sku?: string | null; barcode?: string | null }> = [];
 
     repos.inventory.listUnits = async () => units as never;
     repos.inventory.createUnit = async (_b, input) => {
@@ -519,6 +520,12 @@ describe("BusinessService", () => {
       brands.push(created);
       return created as never;
     };
+    repos.products.listProducts = async () => products as never;
+    repos.products.createProduct = async (_b, _u, input) => {
+      const created = { id: `p-${products.length + 1}`, name: input.name, sku: input.sku, barcode: input.barcode };
+      products.push(created);
+      return created as never;
+    };
 
     const created = await businesses.createBusiness("u-1", {
       name: "Care Pharmacy",
@@ -530,9 +537,15 @@ describe("BusinessService", () => {
     expect(units.length).toBeGreaterThanOrEqual(8);
     expect(categories.length).toBeGreaterThanOrEqual(7);
     expect(brands.length).toBeGreaterThanOrEqual(10);
+    expect(products).toHaveLength(5);
 
     // Calling seedBusinessTypeDefaults again should not create duplicates
     const secondRun = await businesses.seedBusinessTypeDefaults(created.id, "u-1", "pharmacy");
-    expect(secondRun).toEqual({ unitsCreated: 0, categoriesCreated: 0, brandsCreated: 0 });
+    expect(secondRun).toEqual({
+      unitsCreated: 0,
+      categoriesCreated: 0,
+      brandsCreated: 0,
+      productsCreated: 0,
+    });
   });
 });
