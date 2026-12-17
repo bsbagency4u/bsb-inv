@@ -80,6 +80,7 @@ describe("business-types registry", () => {
     expect(defaults.brands.some((b) => b.name === "Cipla")).toBe(true);
     expect(defaults.products).toHaveLength(5);
     expect(defaults.products.every((p) => /^\d{13}$/.test(p.barcode))).toBe(true);
+    expect(defaults.products.every((p) => p.gstRate === 5)).toBe(true);
   });
 
   it("product form attributes omit dedicated MRP, GST, HSN, unit and barcode fields", () => {
