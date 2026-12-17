@@ -31,7 +31,21 @@ import { LoadingState } from "@/components/states/loading-state";
 import { ErrorState } from "@/components/states/error-state";
 import { useToast } from "@/components/ui/toast";
 import { GstEngine, GST_RATE_OPTIONS } from "@/services/gst.service";
-import { classifyGstDocument, gstDocumentHeading, isTaxableSupplyType, normalizeGstSupplyType } from "@/lib/gst";
+import {
+  classifyGstDocument,
+  gstDocumentHeading,
+  GST_PARTY_REGISTRATION_TYPES,
+  GST_PARTY_REGISTRATION_TYPE_LABELS,
+  isTaxableSupplyType,
+  normalizeGstPartyRegistrationType,
+  normalizeGstSupplyType,
+} from "@/lib/gst";
+import {
+  ACCOUNT_GROUP_LABELS,
+  composePartyNotes,
+  extractPartyCompliance,
+  type AccountGroup,
+} from "@/lib/pharmacy-compliance";
 import { normalizeError } from "@/lib/errors";
 import { cn, formatCurrency } from "@/lib/utils";
 import {
@@ -146,13 +160,18 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
     name: "",
     phone: "",
     email: "",
+    gstRegistrationType: "registered",
     gstin: "",
+    accountGroup: "sundry_creditor" as AccountGroup,
+    dl1: "",
+    dl2: "",
     address: "",
     city: "",
     state: "",
     pincode: "",
     paymentTerms: "",
   });
+  const [accountGroupOverride, setAccountGroupOverride] = React.useState<AccountGroup | null>(null);
 
   const { data: suppliers, isLoading: suppliersLoading, isError, error, refetch } = useQuery({
     queryKey: ["suppliers", business?.id],
@@ -279,6 +298,12 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
   const gstEnabled = (taxDefaults?.gstEnabled ?? true) && supplierChargesTax;
   const paymentMode = paymentModeOverride ?? (paymentModes?.[0]?.code ?? "cash");
   const paymentTerms = supplier?.paymentTerms || purchaseDefaults?.defaultPaymentTerms || "";
+  const supplierCompliance = React.useMemo(
+    () => extractPartyCompliance(supplier?.notes, "supplier"),
+    [supplier?.notes]
+  );
+  const purchaseAccountGroup: AccountGroup =
+    accountGroupOverride ?? supplierCompliance.accountGroup ?? "sundry_creditor";
   const placeOfSupply = placeOfSupplyOverride ?? supplier?.placeOfSupplyState ?? supplier?.state ?? business?.state ?? "";
 
   const productById = React.useMemo(() => {
@@ -748,12 +773,19 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
         name,
         phone: newSupplier.phone,
         email: newSupplier.email,
+        gstRegistrationType: normalizeGstPartyRegistrationType(newSupplier.gstRegistrationType),
         gstin: newSupplier.gstin,
         address: newSupplier.address,
         city: newSupplier.city,
         state: newSupplier.state,
         pincode: newSupplier.pincode,
         paymentTerms: newSupplier.paymentTerms,
+        notes:
+          composePartyNotes({
+            accountGroup: newSupplier.accountGroup,
+            dl1: newSupplier.dl1,
+            dl2: newSupplier.dl2,
+          }) ?? "",
       };
       const created = await getClientServices().parties.createSupplier(business.id, user.id, values);
       toastSuccess("Supplier created", `${created.name} was added and selected.`);
@@ -763,7 +795,11 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
         name: "",
         phone: "",
         email: "",
+        gstRegistrationType: "registered",
         gstin: "",
+        accountGroup: "sundry_creditor",
+        dl1: "",
+        dl2: "",
         address: "",
         city: "",
         state: "",
@@ -880,12 +916,37 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
                   </div>
                   <div>
                     <p className="text-xs text-muted-foreground">Credit terms</p>
-                    <p className="font-medium text-foreground">{paymentTerms || "—"}</p>
+                    <p className="font-medium text-foreground">{supplier.paymentTerms || purchaseDefaults?.defaultPaymentTerms || "—"}</p>
                   </div>
+                  <div>
+                    <p className="text-xs text-muted-foreground">GST Type</p>
+                    <p className="font-medium text-foreground">
+                      {GST_PARTY_REGISTRATION_TYPE_LABELS[supplier.gstRegistrationType ?? "unregistered"]}
+                    </p>
+                  </div>
+                  {tracksBatches && (supplierCompliance.dl1 || supplierCompliance.dl2) ? (
+                    <div>
+                      <p className="text-xs text-muted-foreground">Drug Licenses</p>
+                      <p className="font-medium text-foreground">
+                        {[supplierCompliance.dl1, supplierCompliance.dl2].filter(Boolean).join(" / ")}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               ) : (
                 <p className="text-xs text-muted-foreground">Select a supplier to see GSTIN, outstanding and terms.</p>
               )}
+              <Field label="Account group" htmlFor="purchase-account-group">
+                <Select
+                  id="purchase-account-group"
+                  value={purchaseAccountGroup}
+                  onChange={(event) => setAccountGroupOverride(event.target.value as AccountGroup)}
+                  className={controlClass}
+                >
+                  <option value="sundry_creditor">{ACCOUNT_GROUP_LABELS.sundry_creditor}</option>
+                  <option value="sundry_debtor">{ACCOUNT_GROUP_LABELS.sundry_debtor}</option>
+                </Select>
+              </Field>
             </CardContent>
           </Card>
 
@@ -1600,14 +1661,71 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
               />
             </Field>
           </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="GST registration type" htmlFor="new-sup-gst-type">
+              <Select
+                id="new-sup-gst-type"
+                value={newSupplier.gstRegistrationType}
+                onChange={(event) =>
+                  setNewSupplier((current) => ({ ...current, gstRegistrationType: event.target.value }))
+                }
+                className={controlClass}
+              >
+                {GST_PARTY_REGISTRATION_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {GST_PARTY_REGISTRATION_TYPE_LABELS[type]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <Field label="Account group" htmlFor="new-sup-account-group">
+              <Select
+                id="new-sup-account-group"
+                value={newSupplier.accountGroup}
+                onChange={(event) =>
+                  setNewSupplier((current) => ({
+                    ...current,
+                    accountGroup: event.target.value as AccountGroup,
+                  }))
+                }
+                className={controlClass}
+              >
+                <option value="sundry_creditor">{ACCOUNT_GROUP_LABELS.sundry_creditor}</option>
+                <option value="sundry_debtor">{ACCOUNT_GROUP_LABELS.sundry_debtor}</option>
+              </Select>
+            </Field>
+          </div>
           <Field label="GSTIN" htmlFor="new-sup-gstin">
             <Input
               id="new-sup-gstin"
               value={newSupplier.gstin}
               onChange={(event) => setNewSupplier((current) => ({ ...current, gstin: event.target.value }))}
+              placeholder="22AAAAA0000A1Z5"
               className={controlClass}
             />
           </Field>
+          {tracksBatches ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Drug License 1 (DL1)" htmlFor="new-sup-dl1">
+                <Input
+                  id="new-sup-dl1"
+                  value={newSupplier.dl1}
+                  onChange={(event) => setNewSupplier((current) => ({ ...current, dl1: event.target.value }))}
+                  placeholder="Form 20B"
+                  className={controlClass}
+                />
+              </Field>
+              <Field label="Drug License 2 (DL2)" htmlFor="new-sup-dl2">
+                <Input
+                  id="new-sup-dl2"
+                  value={newSupplier.dl2}
+                  onChange={(event) => setNewSupplier((current) => ({ ...current, dl2: event.target.value }))}
+                  placeholder="Form 21B"
+                  className={controlClass}
+                />
+              </Field>
+            </div>
+          ) : null}
           <Field label="Address" htmlFor="new-sup-address">
             <Input
               id="new-sup-address"

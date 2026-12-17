@@ -19,7 +19,9 @@ import {
   GST_REGISTRATION_TYPE_DESCRIPTIONS,
   GST_REGISTRATION_TYPE_LABELS,
 } from "@/lib/gst";
-import { getBusinessType } from "@/config/business-types";
+import { getBusinessType, businessTracksBatches } from "@/config/business-types";
+import { getClientServices } from "@/services";
+import { useSession } from "@/components/providers/session-provider";
 import { BUSINESS_TYPES, CURRENCIES, COUNTRIES } from "@/config/business-types";
 import { normalizeError } from "@/lib/errors";
 import type { BusinessProfile } from "@/types/domain";
@@ -99,6 +101,36 @@ export function BusinessProfileForm({
   const selectedType = useWatch({ control, name: "type" });
   const gstRegistrationType = useWatch({ control, name: "gstRegistrationType" });
   const typeConfig = getBusinessType(selectedType);
+  const showDrugLicenses = businessTracksBatches(selectedType);
+  const { user } = useSession();
+  const [dl1, setDl1] = React.useState("");
+  const [dl2, setDl2] = React.useState("");
+  const [savingLicense, setSavingLicense] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!business?.id || !showDrugLicenses) return;
+    getClientServices()
+      .businesses.getPharmacyLicense(business.id)
+      .then((res) => {
+        setDl1(res.dl1);
+        setDl2(res.dl2);
+      })
+      .catch(() => {});
+  }, [business?.id, showDrugLicenses]);
+
+  const saveDrugLicenses = async () => {
+    if (!business?.id || !user?.id) return;
+    setSavingLicense(true);
+    try {
+      await getClientServices().businesses.updatePharmacyLicense(business.id, user.id, {
+        dl1,
+        dl2,
+      });
+      toastSuccess("Drug licenses saved", "DL1 and DL2 updated for this pharmacy.");
+    } finally {
+      setSavingLicense(false);
+    }
+  };
 
   const submit = async (values: BusinessProfileValues) => {
     setServerError(null);
@@ -251,6 +283,42 @@ export function BusinessProfileForm({
           </Field>
         </CardContent>
       </Card>
+
+      {showDrugLicenses ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Pharmacy Drug Licenses (DL1 &amp; DL2)</CardTitle>
+            <CardDescription>
+              Form 20 / 20B (DL1) and Form 21 / 21B (DL2) for pharmacy compliance.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Drug License 1 (DL1)" htmlFor="pharmacy-dl1">
+                <Input
+                  id="pharmacy-dl1"
+                  value={dl1}
+                  onChange={(event) => setDl1(event.target.value)}
+                  placeholder="e.g. MH-MZ4-20-123456"
+                />
+              </Field>
+              <Field label="Drug License 2 (DL2)" htmlFor="pharmacy-dl2">
+                <Input
+                  id="pharmacy-dl2"
+                  value={dl2}
+                  onChange={(event) => setDl2(event.target.value)}
+                  placeholder="e.g. MH-MZ4-21-654321"
+                />
+              </Field>
+            </div>
+            <div className="flex justify-end">
+              <Button type="button" variant="outline" onClick={saveDrugLicenses} loading={savingLicense}>
+                Save drug licenses
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
 
       {typeConfig.productAttributes.length > 0 ? (
         <Card>

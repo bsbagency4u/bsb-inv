@@ -30,7 +30,17 @@ import { ErrorState } from "@/components/states/error-state";
 import { EmptyState } from "@/components/states/empty-state";
 import { useToast } from "@/components/ui/toast";
 import { GstEngine } from "@/services/gst.service";
-import { canIssueTaxInvoice, classifyGstDocument, gstDocumentHeading, isTaxableSupplyType, normalizeGstSupplyType } from "@/lib/gst";
+import {
+  canIssueTaxInvoice,
+  classifyGstDocument,
+  gstDocumentHeading,
+  GST_PARTY_REGISTRATION_TYPES,
+  GST_PARTY_REGISTRATION_TYPE_LABELS,
+  isTaxableSupplyType,
+  normalizeGstPartyRegistrationType,
+  normalizeGstSupplyType,
+} from "@/lib/gst";
+import { composePartyNotes } from "@/lib/pharmacy-compliance";
 import { normalizeError } from "@/lib/errors";
 import { autoOutputDocument, printDocument, type PrintDocumentModel } from "@/lib/invoice-print";
 import { DEFAULT_INVOICE } from "@/lib/invoice-settings";
@@ -161,6 +171,10 @@ export function PosSaleForm({
     name: "",
     phone: "",
     email: "",
+    customerType: "regular" as "business" | "regular",
+    gstRegistrationType: "consumer",
+    dl1: "",
+    dl2: "",
     address: "",
     gstin: "",
     state: "",
@@ -900,11 +914,18 @@ export function PosSaleForm({
         name,
         phone: newCustomer.phone,
         email: newCustomer.email,
+        gstRegistrationType: normalizeGstPartyRegistrationType(newCustomer.gstRegistrationType),
         gstin: newCustomer.gstin,
         address: newCustomer.address,
         state: newCustomer.state,
         pincode: newCustomer.pincode,
-        customerType: "regular",
+        customerType: newCustomer.customerType,
+        notes:
+          composePartyNotes({
+            accountGroup: "sundry_debtor",
+            dl1: newCustomer.dl1,
+            dl2: newCustomer.dl2,
+          }) ?? "",
       };
       const created = await getClientServices().parties.createCustomer(business.id, user.id, values);
       toastSuccess("Customer created", `${created.name} was added and attached to this sale.`);
@@ -912,7 +933,19 @@ export function PosSaleForm({
       setCustomerId(created.id);
       setWalkInName("");
       setCreateCustomerOpen(false);
-      setNewCustomer({ name: "", phone: "", email: "", address: "", gstin: "", state: "", pincode: "" });
+      setNewCustomer({
+        name: "",
+        phone: "",
+        email: "",
+        customerType: "regular",
+        gstRegistrationType: "consumer",
+        dl1: "",
+        dl2: "",
+        address: "",
+        gstin: "",
+        state: "",
+        pincode: "",
+      });
       await queryClient.invalidateQueries({ queryKey: ["customers"] });
     } catch (err) {
       toastError("Could not create customer", normalizeError(err).userMessage);
@@ -1729,6 +1762,60 @@ export function PosSaleForm({
               />
             </Field>
           </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Supply type (B2B / B2C)" htmlFor="new-cust-type">
+              <Select
+                id="new-cust-type"
+                value={newCustomer.customerType}
+                onChange={(event) => {
+                  const nextType = event.target.value as "business" | "regular";
+                  setNewCustomer((current) => ({
+                    ...current,
+                    customerType: nextType,
+                    gstRegistrationType: nextType === "business" ? "registered" : "consumer",
+                  }));
+                }}
+              >
+                <option value="regular">B2C (Retail Patient)</option>
+                <option value="business">B2B (Pharmacy / Clinic / Hospital)</option>
+              </Select>
+            </Field>
+            <Field label="GST registration type" htmlFor="new-cust-gst-type">
+              <Select
+                id="new-cust-gst-type"
+                value={newCustomer.gstRegistrationType}
+                onChange={(event) =>
+                  setNewCustomer((current) => ({ ...current, gstRegistrationType: event.target.value }))
+                }
+              >
+                {GST_PARTY_REGISTRATION_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {GST_PARTY_REGISTRATION_TYPE_LABELS[type]}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          </div>
+          {tracksBatches && newCustomer.customerType === "business" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Drug License 1 (DL1)" htmlFor="new-cust-dl1">
+                <Input
+                  id="new-cust-dl1"
+                  value={newCustomer.dl1}
+                  onChange={(event) => setNewCustomer((current) => ({ ...current, dl1: event.target.value }))}
+                  placeholder="Form 20B"
+                />
+              </Field>
+              <Field label="Drug License 2 (DL2)" htmlFor="new-cust-dl2">
+                <Input
+                  id="new-cust-dl2"
+                  value={newCustomer.dl2}
+                  onChange={(event) => setNewCustomer((current) => ({ ...current, dl2: event.target.value }))}
+                  placeholder="Form 21B"
+                />
+              </Field>
+            </div>
+          ) : null}
           <Field label="Address" htmlFor="new-cust-address">
             <Input
               id="new-cust-address"

@@ -49,6 +49,11 @@ import {
 import { readStorage, writeStorage } from "@/repositories/local/local-data";
 import { normalizeGstSupplyType } from "@/lib/gst";
 import { getBusinessTypeDefaults } from "@/config/business-types";
+import {
+  DEFAULT_PHARMACY_LICENSE,
+  PHARMACY_LICENSE_KEY,
+  type PharmacyLicenseSettings,
+} from "@/lib/pharmacy-compliance";
 import type { AuditService } from "./audit.service";
 import { AuthorizationService } from "./authorization.service";
 
@@ -646,6 +651,37 @@ export class BusinessService {
   async getQuotationDefaults(businessId: string): Promise<QuotationDefaults> {
     const stored = await this.repos.businesses.getSetting(businessId, QUOTATION_SETTINGS_KEY);
     return parseQuotationDefaults(stored);
+  }
+
+  async getPharmacyLicense(businessId: string): Promise<PharmacyLicenseSettings> {
+    const stored = await this.repos.businesses.getSetting(businessId, PHARMACY_LICENSE_KEY);
+    const parsed = stored as Partial<PharmacyLicenseSettings> | null | undefined;
+    return {
+      dl1: parsed?.dl1?.trim() ?? DEFAULT_PHARMACY_LICENSE.dl1,
+      dl2: parsed?.dl2?.trim() ?? DEFAULT_PHARMACY_LICENSE.dl2,
+    };
+  }
+
+  async updatePharmacyLicense(
+    businessId: string,
+    userId: string,
+    input: Partial<PharmacyLicenseSettings>
+  ): Promise<PharmacyLicenseSettings> {
+    await this.auth.requirePermission(businessId, userId, "business.update");
+    const next: PharmacyLicenseSettings = {
+      dl1: input.dl1?.trim() ?? "",
+      dl2: input.dl2?.trim() ?? "",
+    };
+    await this.repos.businesses.setSetting(businessId, PHARMACY_LICENSE_KEY, next, userId);
+    await this.audits.log({
+      businessId,
+      userId,
+      action: "settings.pharmacy_license.updated",
+      entityType: "business",
+      entityId: businessId,
+      metadata: next as unknown as Record<string, unknown>,
+    });
+    return next;
   }
 
   async updateQuotationDefaults(

@@ -15,9 +15,20 @@ import {
   GST_PARTY_REGISTRATION_TYPE_LABELS,
   normalizeGstPartyRegistrationType,
 } from "@/lib/gst";
+import {
+  ACCOUNT_GROUP_LABELS,
+  composePartyNotes,
+  defaultAccountGroupForParty,
+  extractPartyCompliance,
+  type AccountGroup,
+} from "@/lib/pharmacy-compliance";
 import type { Customer, Supplier } from "@/types/domain";
 
-function toFormValues(party?: Customer | Supplier | null): PartyValues {
+function toFormValues(
+  party: Customer | Supplier | null | undefined,
+  partyType: "customer" | "supplier"
+): PartyValues {
+  const compliance = extractPartyCompliance(party?.notes, partyType);
   return {
     name: party?.name ?? "",
     phone: party?.phone ?? "",
@@ -34,7 +45,7 @@ function toFormValues(party?: Customer | Supplier | null): PartyValues {
     pincode: party?.pincode ?? "",
     country: party?.country ?? "",
     paymentTerms: party && "paymentTerms" in party ? (party.paymentTerms ?? "") : "",
-    notes: party?.notes ?? "",
+    notes: compliance.cleanNotes,
     openingBalance: party?.openingBalance ?? 0,
   };
 }
@@ -50,6 +61,16 @@ export function PartyForm({
   onSubmit: (values: PartyValues) => Promise<void>;
   submitLabel?: string;
 }) {
+  const initialCompliance = React.useMemo(
+    () => extractPartyCompliance(party?.notes, partyType),
+    [party?.notes, partyType]
+  );
+  const [dl1, setDl1] = React.useState(initialCompliance.dl1);
+  const [dl2, setDl2] = React.useState(initialCompliance.dl2);
+  const [accountGroup, setAccountGroup] = React.useState<AccountGroup>(
+    initialCompliance.accountGroup ?? defaultAccountGroupForParty(partyType)
+  );
+
   const {
     register,
     handleSubmit,
@@ -58,15 +79,25 @@ export function PartyForm({
     formState: { errors, isSubmitting },
   } = useForm<z.input<typeof partySchema>, unknown, z.output<typeof partySchema>>({
     resolver: zodResolver(partySchema),
-    defaultValues: toFormValues(party),
+    defaultValues: toFormValues(party, partyType),
   });
+
+  const handleFormSubmit = async (values: PartyValues) => {
+    const mergedNotes = composePartyNotes({
+      dl1,
+      dl2,
+      accountGroup,
+      notes: values.notes,
+    });
+    await onSubmit({ ...values, notes: mergedNotes ?? "" });
+  };
 
   const gstRegistrationType = normalizeGstPartyRegistrationType(
     useWatch({ control, name: "gstRegistrationType" })
   );
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+    <form onSubmit={handleSubmit(handleFormSubmit)} className="space-y-4" noValidate>
       <Field label="Name" htmlFor={`${partyType}-name`} required error={errors.name?.message}>
         <Input
           id={`${partyType}-name`}
@@ -187,6 +218,55 @@ export function PartyForm({
             />
           </Field>
         ) : null}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Account group" htmlFor={`${partyType}-account-group`}>
+          <Select
+            id={`${partyType}-account-group`}
+            value={accountGroup}
+            onChange={(event) => setAccountGroup(event.target.value as AccountGroup)}
+          >
+            <option value="sundry_creditor">{ACCOUNT_GROUP_LABELS.sundry_creditor}</option>
+            <option value="sundry_debtor">{ACCOUNT_GROUP_LABELS.sundry_debtor}</option>
+          </Select>
+        </Field>
+        {partyType === "customer" ? (
+          <Field label="Supply / Customer type (B2B / B2C)" htmlFor="customer-type">
+            <Select id="customer-type" {...register("customerType")}>
+              <option value="business">B2B (Business / Pharmacy / Clinic)</option>
+              <option value="regular">B2C (Regular Retail Patient)</option>
+              <option value="walkin">B2C (Walk-in)</option>
+            </Select>
+          </Field>
+        ) : (
+          <Field label="Payment terms" htmlFor="supplier-terms" error={errors.paymentTerms?.message}>
+            <Input
+              id="supplier-terms"
+              placeholder="e.g. Net 30"
+              {...register("paymentTerms")}
+            />
+          </Field>
+        )}
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <Field label="Drug License 1 (DL1)" htmlFor={`${partyType}-dl1`}>
+          <Input
+            id={`${partyType}-dl1`}
+            value={dl1}
+            onChange={(event) => setDl1(event.target.value)}
+            placeholder="e.g. DL-20B-12345"
+          />
+        </Field>
+        <Field label="Drug License 2 (DL2)" htmlFor={`${partyType}-dl2`}>
+          <Input
+            id={`${partyType}-dl2`}
+            value={dl2}
+            onChange={(event) => setDl2(event.target.value)}
+            placeholder="e.g. DL-21B-67890"
+          />
+        </Field>
       </div>
 
       <Field label="Notes" htmlFor={`${partyType}-notes`} error={errors.notes?.message}>
