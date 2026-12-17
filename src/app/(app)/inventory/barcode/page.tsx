@@ -17,6 +17,7 @@ import { ErrorState } from "@/components/states/error-state";
 import { useToast } from "@/components/ui/toast";
 import { normalizeError } from "@/lib/errors";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { BarcodePreview } from "@/components/ui/barcode-preview";
 import type { ProductWithStock, SellableLot } from "@/types/domain";
 
 function matchProduct(products: ProductWithStock[], query: string): ProductWithStock | null {
@@ -231,6 +232,27 @@ export default function BarcodePage() {
             <Button onClick={printLabels} disabled={!printProduct}>
               Print labels
             </Button>
+            {printProduct ? (
+              <div className="rounded-md border border-border bg-surface p-3">
+                <p className="mb-2 text-xs font-medium text-muted-foreground">Label preview (Code 128 scannable)</p>
+                <div className="inline-block rounded border border-border bg-white p-2 text-black">
+                  <div className="text-xs font-bold">{printProduct.name}</div>
+                  <BarcodePreview
+                    value={printProduct.barcode || printProduct.sku || printProduct.id}
+                    height={32}
+                    className="mt-1 h-11 w-44"
+                  />
+                  <div className="mt-1 text-[10px]">
+                    {defaults?.showMrpOnLabel && printProduct.mrp != null
+                      ? `MRP ${formatCurrency(printProduct.mrp)}`
+                      : ""}
+                    {defaults?.showBatchOnLabel && (lots?.[0]?.batchNo ?? "")
+                      ? ` · ${lots?.[0]?.batchNo}`
+                      : ""}
+                  </div>
+                </div>
+              </div>
+            ) : null}
             <div className="hidden">
               <div ref={printRef}>
                 {printProduct ? (
@@ -238,7 +260,11 @@ export default function BarcodePage() {
                     {Array.from({ length: labelCount }).map((_, index) => (
                       <div className="label" key={index}>
                         <div className="name">{printProduct.name}</div>
-                        <div className="code">{printProduct.barcode || printProduct.sku || printProduct.id}</div>
+                        <BarcodePreview
+                          value={printProduct.barcode || printProduct.sku || printProduct.id}
+                          height={26}
+                          className="code"
+                        />
                         <div className="meta">
                           {defaults?.showMrpOnLabel && printProduct.mrp != null
                             ? `MRP ${formatCurrency(printProduct.mrp)}`

@@ -13,6 +13,13 @@ import { Field } from "@/components/ui/field";
 import { productSchema, type ProductValues } from "@/lib/validation/schemas";
 import { getProductFormAttributesForType } from "@/config/business-types";
 import { packagingFromProduct, packingHelperText } from "@/lib/packaging";
+import {
+  BARCODE_MODE_OPTIONS,
+  generateUniqueBarcode,
+  isValidEan13,
+  type BarcodeMode,
+} from "@/lib/barcode";
+import { BarcodePreview } from "@/components/ui/barcode-preview";
 import { GST_RATE_OPTIONS } from "@/services/gst.service";
 import {
   GST_SUPPLY_TYPES,
@@ -118,6 +125,16 @@ export function ProductForm({
   const reverseCharge = useWatch({ control, name: "reverseCharge" });
   const unitCode = useWatch({ control, name: "unit" });
   const packUnitCode = useWatch({ control, name: "packUnit" });
+  const barcodeValue = useWatch({ control, name: "barcode" }) ?? "";
+  const skuValue = useWatch({ control, name: "sku" }) ?? "";
+  const [barcodeMode, setBarcodeMode] = React.useState<BarcodeMode>("scan");
+
+  const handleGenerateBarcode = (mode: BarcodeMode = barcodeMode) => {
+    const format = mode === "unique_ean13" ? "ean13" : "code128";
+    const prefix = mode === "common" ? "CMN" : skuValue.slice(0, 4) || "BSB";
+    const generated = generateUniqueBarcode({ format, prefix });
+    setValue("barcode", generated, { shouldDirty: true, shouldValidate: true });
+  };
   const unitsPerPack = useWatch({ control, name: "unitsPerPack" });
   const allowBaseSale = useWatch({ control, name: "allowBaseSale" });
   const allowPackSale = useWatch({ control, name: "allowPackSale" });
@@ -200,10 +217,64 @@ export function ProductForm({
           <Field label="SKU" htmlFor="product-sku" error={errors.sku?.message}>
             <Input id="product-sku" placeholder="e.g. TS-WHT-M" {...register("sku")} />
           </Field>
-          <Field label="Barcode" htmlFor="product-barcode" error={errors.barcode?.message}>
-            <Input id="product-barcode" placeholder="Scan or type" {...register("barcode")} />
+          <Field label="Barcode type" htmlFor="product-barcode-mode">
+            <Select
+              id="product-barcode-mode"
+              value={barcodeMode}
+              onChange={(event) => {
+                const next = event.target.value as BarcodeMode;
+                setBarcodeMode(next);
+                if ((next === "unique_ean13" || next === "unique_code128") && !barcodeValue.trim()) {
+                  handleGenerateBarcode(next);
+                }
+              }}
+            >
+              {BARCODE_MODE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </Select>
           </Field>
         </div>
+
+        <Field
+          label="Barcode"
+          htmlFor="product-barcode"
+          hint={BARCODE_MODE_OPTIONS.find((opt) => opt.value === barcodeMode)?.hint}
+          error={errors.barcode?.message}
+        >
+          <div className="flex gap-2">
+            <Input
+              id="product-barcode"
+              placeholder={
+                barcodeMode === "scan"
+                  ? "Scan manufacturer barcode or type"
+                  : barcodeMode === "common"
+                    ? "Enter shared code or generate CMN-..."
+                    : "Auto-generated or type custom code"
+              }
+              {...register("barcode")}
+            />
+            {barcodeMode !== "scan" ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => handleGenerateBarcode(barcodeMode)}
+              >
+                {barcodeMode === "common" ? "Generate common" : "Generate unique"}
+              </Button>
+            ) : null}
+          </div>
+          {barcodeValue.trim() ? (
+            <div className="mt-2 flex items-center justify-between gap-3 rounded-md border border-border bg-surface p-2">
+              <BarcodePreview value={barcodeValue} height={34} className="h-11 w-44" />
+              <span className="text-xs text-muted-foreground">
+                {isValidEan13(barcodeValue) ? "EAN-13 (Valid check digit)" : "Code 128"}
+              </span>
+            </div>
+          ) : null}
+        </Field>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Category" htmlFor="product-category" error={errors.categoryId?.message}>
