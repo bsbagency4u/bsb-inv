@@ -25,6 +25,7 @@ import { LoadingState } from "@/components/states/loading-state";
 import { ErrorState } from "@/components/states/error-state";
 import { useToast } from "@/components/ui/toast";
 import { normalizeError } from "@/lib/errors";
+import { LoadBusinessDefaultsButton } from "@/components/inventory/load-business-defaults-button";
 import type { Brand } from "@/types/domain";
 
 export default function BrandsPage() {
@@ -119,10 +120,13 @@ export default function BrandsPage() {
         title="Brands"
         description="Brands you stock across your catalogue."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="size-4" />
-            Add brand
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <LoadBusinessDefaultsButton />
+            <Button onClick={openCreate}>
+              <Plus className="size-4" />
+              Add brand
+            </Button>
+          </div>
         }
       />
 

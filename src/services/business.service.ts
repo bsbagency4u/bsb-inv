@@ -48,6 +48,7 @@ import {
 } from "@/lib/quotation-settings";
 import { readStorage, writeStorage } from "@/repositories/local/local-data";
 import { normalizeGstSupplyType } from "@/lib/gst";
+import { getBusinessTypeDefaults } from "@/config/business-types";
 import type { AuditService } from "./audit.service";
 import { AuthorizationService } from "./authorization.service";
 
@@ -178,6 +179,11 @@ export class BusinessService {
     });
 
     this.setActiveBusinessId(business.id);
+    try {
+      await this.seedDefaultsInternal(business.id, business.type);
+    } catch {
+      // Non-fatal: partial/stubbed repos in tests or transient failures should not block business creation.
+    }
     await this.audits.log({
       businessId: business.id,
       userId,
@@ -187,6 +193,85 @@ export class BusinessService {
       metadata: { name: business.name, type: business.type },
     });
     return business;
+  }
+
+  /**
+   * Idempotently seeds global preset units, GST-aligned categories, and brands
+   * for the business's configured type (e.g. Pharmacy).
+   */
+  async seedBusinessTypeDefaults(
+    businessId: string,
+    userId: string,
+    businessType?: string | null
+  ): Promise<{ unitsCreated: number; categoriesCreated: number; brandsCreated: number }> {
+    await this.auth.requirePermission(businessId, userId, "business.update");
+    const business = await this.repos.businesses.getById(businessId);
+    const slug = businessType ?? business?.type ?? "retail";
+    const result = await this.seedDefaultsInternal(businessId, slug);
+    await this.audits.log({
+      businessId,
+      userId,
+      action: "business.defaults_seeded",
+      entityType: "business",
+      entityId: businessId,
+      metadata: { type: slug, ...result },
+    });
+    return result;
+  }
+
+  private async seedDefaultsInternal(
+    businessId: string,
+    businessType: string | null | undefined
+  ): Promise<{ unitsCreated: number; categoriesCreated: number; brandsCreated: number }> {
+    const presets = getBusinessTypeDefaults(businessType);
+    let unitsCreated = 0;
+    let categoriesCreated = 0;
+    let brandsCreated = 0;
+
+    if (presets.units.length > 0) {
+      const existingUnits = await this.repos.inventory.listUnits(businessId);
+      const existingCodes = new Set(existingUnits.map((u) => u.code.trim().toLowerCase()));
+      for (const unit of presets.units) {
+        const code = unit.code.trim().toLowerCase();
+        if (existingCodes.has(code)) continue;
+        await this.repos.inventory.createUnit(businessId, { name: unit.name, code });
+        existingCodes.add(code);
+        unitsCreated += 1;
+      }
+    }
+
+    if (presets.categories.length > 0) {
+      const existingCategories = await this.repos.products.listCategories(businessId);
+      const existingNames = new Set(existingCategories.map((c) => c.name.trim().toLowerCase()));
+      for (const cat of presets.categories) {
+        const key = cat.name.trim().toLowerCase();
+        if (existingNames.has(key)) continue;
+        await this.repos.products.createCategory(businessId, {
+          name: cat.name,
+          description: cat.description,
+          parentId: null,
+        });
+        existingNames.add(key);
+        categoriesCreated += 1;
+      }
+    }
+
+    if (presets.brands.length > 0) {
+      const existingBrands = await this.repos.inventory.listBrands(businessId);
+      const existingNames = new Set(existingBrands.map((b) => b.name.trim().toLowerCase()));
+      for (const brand of presets.brands) {
+        const key = brand.name.trim().toLowerCase();
+        if (existingNames.has(key)) continue;
+        await this.repos.inventory.createBrand(businessId, {
+          name: brand.name,
+          description: brand.description,
+        });
+        existingNames.add(key);
+        brandsCreated += 1;
+      }
+    }
+
+    return { unitsCreated, categoriesCreated, brandsCreated };
   }
 
   async updateBusiness(

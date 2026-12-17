@@ -5,6 +5,7 @@ import {
   businessSupportsPurchaseDeals,
   businessTracksBatches,
   getBusinessType,
+  getBusinessTypeDefaults,
   getProductAttributesForType,
   getProductFormAttributesForType,
 } from "./business-types";
@@ -69,6 +70,14 @@ describe("business-types registry", () => {
     expect(businessSupportsPurchaseDeals("distributor")).toBe(true);
     expect(businessSupportsPurchaseDeals("retail")).toBe(false);
     expect(businessSupportsPurchaseDeals("garments")).toBe(false);
+  });
+
+  it("provides GST-aligned default units, categories, and brands for pharmacy", () => {
+    const defaults = getBusinessTypeDefaults("pharmacy");
+    expect(defaults.units.some((u) => u.code === "strip")).toBe(true);
+    expect(defaults.units.some((u) => u.code === "tab")).toBe(true);
+    expect(defaults.categories.some((c) => c.description.includes("HSN 3004"))).toBe(true);
+    expect(defaults.brands.some((b) => b.name === "Cipla")).toBe(true);
   });
 
   it("product form attributes omit dedicated MRP, GST, HSN, unit and barcode fields", () => {

@@ -24,6 +24,7 @@ import { LoadingState } from "@/components/states/loading-state";
 import { ErrorState } from "@/components/states/error-state";
 import { useToast } from "@/components/ui/toast";
 import { normalizeError } from "@/lib/errors";
+import { LoadBusinessDefaultsButton } from "@/components/inventory/load-business-defaults-button";
 import type { Unit } from "@/types/domain";
 
 export default function UnitsPage() {
@@ -118,10 +119,13 @@ export default function UnitsPage() {
         title="Units"
         description="Units of measure used across your catalogue."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="size-4" />
-            Add unit
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <LoadBusinessDefaultsButton />
+            <Button onClick={openCreate}>
+              <Plus className="size-4" />
+              Add unit
+            </Button>
+          </div>
         }
       />
 

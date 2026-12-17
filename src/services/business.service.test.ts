@@ -495,4 +495,44 @@ describe("BusinessService", () => {
     expect(updated.invoiceStartNumber).toBe(2000);
     expect((await repos.businesses.getById(created.id))?.invoicePrefix).toBe("BILL");
   });
+
+  it("seeds pharmacy units, GST-aligned categories, and brands idempotently", async () => {
+    const units: Array<{ id: string; code: string; name: string }> = [];
+    const categories: Array<{ id: string; name: string }> = [];
+    const brands: Array<{ id: string; name: string }> = [];
+
+    repos.inventory.listUnits = async () => units as never;
+    repos.inventory.createUnit = async (_b, input) => {
+      const created = { id: `u-${units.length + 1}`, ...input };
+      units.push(created);
+      return created as never;
+    };
+    repos.products.listCategories = async () => categories as never;
+    repos.products.createCategory = async (_b, input) => {
+      const created = { id: `c-${categories.length + 1}`, name: input.name };
+      categories.push(created);
+      return created as never;
+    };
+    repos.inventory.listBrands = async () => brands as never;
+    repos.inventory.createBrand = async (_b, input) => {
+      const created = { id: `br-${brands.length + 1}`, name: input.name };
+      brands.push(created);
+      return created as never;
+    };
+
+    const created = await businesses.createBusiness("u-1", {
+      name: "Care Pharmacy",
+      type: "pharmacy",
+      country: "India",
+      currency: "INR",
+    });
+
+    expect(units.length).toBeGreaterThanOrEqual(8);
+    expect(categories.length).toBeGreaterThanOrEqual(7);
+    expect(brands.length).toBeGreaterThanOrEqual(10);
+
+    // Calling seedBusinessTypeDefaults again should not create duplicates
+    const secondRun = await businesses.seedBusinessTypeDefaults(created.id, "u-1", "pharmacy");
+    expect(secondRun).toEqual({ unitsCreated: 0, categoriesCreated: 0, brandsCreated: 0 });
+  });
 });

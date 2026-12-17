@@ -27,6 +27,7 @@ import { LoadingState } from "@/components/states/loading-state";
 import { ErrorState } from "@/components/states/error-state";
 import { useToast } from "@/components/ui/toast";
 import { normalizeError } from "@/lib/errors";
+import { LoadBusinessDefaultsButton } from "@/components/inventory/load-business-defaults-button";
 import type { Category } from "@/types/domain";
 
 function treeName(categories: Category[], id: string | null): string {
@@ -140,10 +141,13 @@ export default function CategoriesPage() {
         title="Categories"
         description="Organise your products into a hierarchy."
         actions={
-          <Button onClick={openCreate}>
-            <Plus className="size-4" />
-            Add category
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <LoadBusinessDefaultsButton />
+            <Button onClick={openCreate}>
+              <Plus className="size-4" />
+              Add category
+            </Button>
+          </div>
         }
       />
 

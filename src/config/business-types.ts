@@ -18,6 +18,21 @@ export interface ProductAttributeDefinition {
   group: "identity" | "variation" | "compliance" | "sourcing" | "pricing" | "stock";
 }
 
+export interface DefaultUnitPreset {
+  name: string;
+  code: string;
+}
+
+export interface DefaultCategoryPreset {
+  name: string;
+  description: string;
+}
+
+export interface DefaultBrandPreset {
+  name: string;
+  description: string;
+}
+
 export interface BusinessTypeDefinition {
   slug: string;
   label: string;
@@ -28,6 +43,12 @@ export interface BusinessTypeDefinition {
   highlights: string[];
   /** Whether purchase entry supports MARG-style deal / free quantity schemes (e.g. 10+2). */
   purchaseDealsEnabled?: boolean;
+  /** Global preset units seeded on business creation or on demand. */
+  defaultUnits?: DefaultUnitPreset[];
+  /** Global preset categories (with GST/HSN notes) seeded on business creation or on demand. */
+  defaultCategories?: DefaultCategoryPreset[];
+  /** Global preset brands seeded on business creation or on demand. */
+  defaultBrands?: DefaultBrandPreset[];
 }
 
 export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
@@ -36,6 +57,18 @@ export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
     label: "Retail",
     description: "Point-of-sale retail store.",
     highlights: ["POS", "Barcode", "GST"],
+    defaultUnits: [
+      { name: "Piece", code: "pcs" },
+      { name: "Pack", code: "pack" },
+      { name: "Box", code: "box" },
+      { name: "Kilogram", code: "kg" },
+      { name: "Litre", code: "ltr" },
+    ],
+    defaultCategories: [
+      { name: "General Merchandise", description: "Standard retail goods (18% GST)" },
+      { name: "FMCG & Packaged Foods", description: "HSN 2106 · 5% / 12% / 18% GST" },
+      { name: "Beverages & Snacks", description: "HSN 2202 / 1905 · 12% / 18% GST" },
+    ],
     productAttributes: [
       { key: "barcode", label: "Barcode / SKU", type: "text", group: "identity" },
       { key: "mrp", label: "MRP", type: "number", group: "pricing" },
@@ -63,6 +96,43 @@ export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
     description: "Pharmacy and medicine retail.",
     highlights: ["Batch", "Expiry", "MRP"],
     purchaseDealsEnabled: true,
+    defaultUnits: [
+      { name: "Tablet", code: "tab" },
+      { name: "Capsule", code: "cap" },
+      { name: "Strip", code: "strip" },
+      { name: "Box", code: "box" },
+      { name: "Bottle", code: "btl" },
+      { name: "Vial", code: "vial" },
+      { name: "Tube", code: "tube" },
+      { name: "Sachet", code: "sach" },
+      { name: "Packet", code: "pkt" },
+      { name: "Piece", code: "pcs" },
+    ],
+    defaultCategories: [
+      { name: "Tablets & Capsules", description: "HSN 3004 · 12% GST (Allopathic oral solids)" },
+      { name: "Syrups & Suspensions", description: "HSN 3004 · 12% GST (Liquid oral formulations)" },
+      { name: "Injections & IV Fluids", description: "HSN 3004 · 5% / 12% GST (Parenteral & life-saving)" },
+      { name: "Ointments, Creams & Drops", description: "HSN 3004 · 12% GST (Topical, ophthalmic & ENT)" },
+      { name: "Surgical & Medical Consumables", description: "HSN 3005 / 9018 · 12% GST (Bandages, syringes, gloves)" },
+      { name: "OTC & Wellness", description: "HSN 3004 / 2106 · 12% / 18% GST (Vitamins, supplements)" },
+      { name: "Cosmetics & Personal Care", description: "HSN 3304 · 18% GST (Skincare, haircare, toiletries)" },
+      { name: "Baby Care & Nutrition", description: "HSN 1901 / 9619 · 12% / 18% GST (Infant formula, diapers)" },
+      { name: "Ayurvedic & Herbal", description: "HSN 3003 / 3004 · 5% / 12% GST (Classical & proprietary)" },
+    ],
+    defaultBrands: [
+      { name: "Cipla", description: "Pharmaceuticals & respiratory care" },
+      { name: "Sun Pharma", description: "Specialty & chronic medicines" },
+      { name: "Mankind Pharma", description: "Acute, OTC & wellness formulations" },
+      { name: "Alkem Laboratories", description: "Anti-infectives, gastro & pain care" },
+      { name: "Abbott", description: "Nutrition, diabetes & gastro care" },
+      { name: "Dr. Reddy's", description: "Generics & dermatology" },
+      { name: "Lupin", description: "Cardiology, diabetes & asthma" },
+      { name: "Zydus Lifesciences", description: "General pharmaceuticals & vaccines" },
+      { name: "Torrent Pharma", description: "Cardiovascular & CNS medicines" },
+      { name: "GSK", description: "Vaccines, respiratory & OTC" },
+      { name: "Pfizer", description: "Specialty & hospital medicines" },
+      { name: "Himalaya Wellness", description: "Herbal & personal care" },
+    ],
     productAttributes: [
       { key: "batch", label: "Batch No.", type: "text", group: "sourcing" },
       { key: "expiry", label: "Expiry Date", type: "date", group: "stock" },
@@ -185,6 +255,20 @@ export function businessShowsMrp(slug: string | null | undefined): boolean {
 /** Purchase deal / free-qty UI is driven by the business-type registry. */
 export function businessSupportsPurchaseDeals(slug: string | null | undefined): boolean {
   return getBusinessType(slug).purchaseDealsEnabled === true;
+}
+
+/** Returns global preset units, GST-aligned categories, and brands for a business type. */
+export function getBusinessTypeDefaults(slug: string | null | undefined): {
+  units: DefaultUnitPreset[];
+  categories: DefaultCategoryPreset[];
+  brands: DefaultBrandPreset[];
+} {
+  const def = getBusinessType(slug);
+  return {
+    units: def.defaultUnits ?? [],
+    categories: def.defaultCategories ?? [],
+    brands: def.defaultBrands ?? [],
+  };
 }
 
 export const CURRENCIES = [
