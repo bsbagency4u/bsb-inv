@@ -786,4 +786,44 @@ describe("InventoryService", () => {
       })
     ).rejects.toThrow();
   });
+
+  it("records pharmacy opening stock with batch, expiry, MRP, and PTR in pack units", async () => {
+    const product = await services.repos.products.createProduct("b-1", "u-1", {
+      name: "Azithromycin 500mg",
+      unit: "tab",
+      packUnit: "strip",
+      unitsPerPack: 5,
+      gstRate: 12,
+      purchasePrice: 60,
+      salePrice: 18,
+      mrp: 90,
+      lowStockThreshold: 5,
+    });
+
+    const movements = await inventory.recordOpeningStockBatch("b-1", "u-1", [
+      {
+        productId: product.id,
+        batchNo: "AZ-501",
+        expiryDate: "2027-08-31",
+        mrp: 95,
+        unitKind: "pack",
+        rateBasis: "pack",
+        quantity: 4,
+        costPrice: 65,
+      },
+    ]);
+
+    expect(movements).toHaveLength(1);
+    expect(movements[0]?.change).toBe(20);
+    expect(movements[0]?.batchId).toBeTruthy();
+
+    const lots = await inventory.listSellableLots("b-1", { productId: product.id });
+    expect(lots[0]).toMatchObject({
+      batchNo: "AZ-501",
+      expiryDate: "2027-08-31",
+      mrp: 95,
+      purchasePrice: 13,
+      quantity: 20,
+    });
+  });
 });

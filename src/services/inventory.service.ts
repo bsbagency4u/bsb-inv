@@ -24,6 +24,7 @@ import type {
 } from "@/types/domain";
 import { AppError } from "@/lib/errors";
 import { INVENTORY_SETTINGS_KEY, isBlockedLocationKind, parseInventoryDefaults } from "@/lib/inventory-settings";
+import { convertLine, packagingFromProduct, type RateBasis, type UnitKind } from "@/lib/packaging";
 import type { AuditService } from "./audit.service";
 import type { NotificationService } from "./notification.service";
 import { AuthorizationService } from "./authorization.service";
@@ -31,6 +32,12 @@ import { AuthorizationService } from "./authorization.service";
 export interface OpeningStockInput {
   productId: string;
   variantId?: string | null;
+  batchId?: string | null;
+  batchNo?: string | null;
+  expiryDate?: string | null;
+  mrp?: number | null;
+  unitKind?: UnitKind;
+  rateBasis?: RateBasis;
   quantity: number;
   costPrice: number;
   warehouseId?: string | null;
@@ -366,16 +373,37 @@ export class InventoryService {
       throw AppError.validation("Opening stock quantity cannot be negative.");
     }
 
+    const packaging = packagingFromProduct(product);
+    const converted =
+      input.unitKind || input.rateBasis
+        ? convertLine({
+            quantity: input.quantity,
+            unitKind: input.unitKind,
+            rateBasis: input.rateBasis,
+            unitPrice: Math.max(0, Number(input.costPrice) || 0),
+            packaging,
+            mode: "purchase",
+          })
+        : null;
+
+    const baseQuantity = converted ? converted.baseQuantity : input.quantity;
+    const baseCostPrice = converted ? converted.baseUnitCost : Math.max(0, Number(input.costPrice) || 0);
+    const batchId = await this.ensureOpeningBatch(businessId, {
+      ...input,
+      costPrice: baseCostPrice,
+    });
+
     const movement = await this.addLedgerEntry(businessId, userId, {
       productId: input.productId,
       variantId: input.variantId ?? null,
-      quantity: input.quantity,
+      batchId,
+      quantity: baseQuantity,
       movementType: "OPENING",
       warehouseId: input.warehouseId ?? null,
       locationId: input.locationId ?? null,
       notes:
         input.notes ??
-        `Opening stock${input.costPrice > 0 ? ` at cost ${input.costPrice}` : ""}`,
+        `Opening stock${baseCostPrice > 0 ? ` at PTR ${baseCostPrice}` : ""}${input.batchNo?.trim() ? ` (Batch ${input.batchNo.trim()})` : ""}`,
     });
 
     await this.audits.log({
@@ -385,12 +413,62 @@ export class InventoryService {
       entityType: "product",
       entityId: input.productId,
       metadata: {
-        quantity: input.quantity,
-        costPrice: input.costPrice,
+        quantity: baseQuantity,
+        costPrice: baseCostPrice,
+        batchId,
+        batchNo: input.batchNo ?? null,
         product: product.name,
       },
     });
     return movement;
+  }
+
+  async recordOpeningStockBatch(
+    businessId: string,
+    userId: string,
+    items: OpeningStockInput[]
+  ): Promise<StockMovement[]> {
+    await this.requireInventoryManage(businessId, userId);
+    if (items.length === 0) {
+      throw AppError.validation("Add at least one opening stock item.");
+    }
+    const movements: StockMovement[] = [];
+    for (const item of items) {
+      if (!Number.isFinite(item.quantity) || item.quantity <= 0) {
+        throw AppError.validation("Each opening stock line must have a positive quantity.");
+      }
+      movements.push(await this.recordOpeningStock(businessId, userId, item));
+    }
+    return movements;
+  }
+
+  private async ensureOpeningBatch(
+    businessId: string,
+    input: OpeningStockInput
+  ): Promise<string | null> {
+    if (input.batchId) return input.batchId;
+    const batchNo = input.batchNo?.trim();
+    if (!batchNo) return null;
+    const existing = await this.repos.products.listBatches(businessId, input.productId);
+    const match = existing.find((batch) => batch.batchNo.toLowerCase() === batchNo.toLowerCase());
+    if (match) {
+      const patch: { expiryDate?: string | null; mrp?: number | null; purchasePrice?: number | null } = {};
+      if (input.expiryDate !== undefined) patch.expiryDate = input.expiryDate || null;
+      if (input.mrp !== undefined && input.mrp !== null) patch.mrp = input.mrp;
+      if (input.costPrice >= 0) patch.purchasePrice = input.costPrice;
+      if (Object.keys(patch).length > 0) {
+        await this.repos.products.updateBatch(businessId, match.id, patch);
+      }
+      return match.id;
+    }
+    const created = await this.repos.products.createBatch(businessId, {
+      productId: input.productId,
+      batchNo,
+      expiryDate: input.expiryDate || null,
+      mrp: input.mrp ?? null,
+      purchasePrice: input.costPrice >= 0 ? input.costPrice : null,
+    });
+    return created.id;
   }
 
   /** Adjusts current stock up or down (ADJUSTMENT movement). */

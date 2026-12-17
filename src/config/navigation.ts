@@ -26,6 +26,7 @@ import {
   History,
   ShieldCheck,
   ClipboardList,
+  ClipboardPlus,
   SlidersHorizontal,
 } from "lucide-react";
 
@@ -57,6 +58,7 @@ export const NAVIGATION: NavSection[] = [
       { title: "Brands", href: "/inventory/brands", icon: Tag, phase: 2 },
       { title: "Units", href: "/inventory/units", icon: Scale, phase: 2 },
       { title: "Stock", href: "/inventory/stock", icon: Warehouse, phase: 2 },
+      { title: "Opening Stock", href: "/inventory/opening-stock", icon: ClipboardPlus, phase: 2 },
       {
         title: "Stores & Warehouses",
         href: "/inventory/warehouses",

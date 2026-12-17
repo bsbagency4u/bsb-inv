@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Boxes, History, PackageX, Repeat, TriangleAlert, Trash2 } from "lucide-react";
+import { Boxes, ClipboardPlus, History, PackageX, Repeat, TriangleAlert, Trash2 } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { getClientServices } from "@/services";
 import { PageHeader } from "@/components/layout/page-header";
@@ -29,6 +30,7 @@ import { ErrorState } from "@/components/states/error-state";
 import { useToast } from "@/components/ui/toast";
 import { normalizeError } from "@/lib/errors";
 import { formatCurrency, formatDateTime } from "@/lib/utils";
+import { businessShowsMrp, businessTracksBatches } from "@/config/business-types";
 import type { StockMovementType } from "@/types/domain";
 
 const MOVEMENT_LABELS: Record<StockMovementType, string> = {
@@ -59,12 +61,17 @@ export default function StockPage() {
     quantity: "",
     change: "",
     costPrice: "",
+    batchNo: "",
+    expiryDate: "",
+    mrp: "",
     warehouseId: "",
     locationId: "",
     toWarehouseId: "",
     reason: "",
     notes: "",
   });
+  const tracksBatches = businessTracksBatches(business?.type);
+  const showsMrp = businessShowsMrp(business?.type);
   const [saving, setSaving] = React.useState(false);
 
   const { data: products, isLoading, isError, error, refetch } = useQuery({
@@ -152,11 +159,14 @@ export default function StockPage() {
     );
   }
 
-  const resetForm = () =>
+  const resetForm = (productMrp?: number | null, productPtr?: number | null) =>
     setForm({
       quantity: "",
       change: "",
-      costPrice: "",
+      costPrice: productPtr != null ? String(productPtr) : "",
+      batchNo: "",
+      expiryDate: "",
+      mrp: productMrp != null ? String(productMrp) : "",
       warehouseId: warehouseOptions[0]?.id ?? "",
       locationId: "",
       toWarehouseId: warehouseOptions[1]?.id ?? "",
@@ -167,7 +177,8 @@ export default function StockPage() {
   const openAction = (kind: "opening" | "adjust" | "transfer" | "scrap", productId: string) => {
     setAction(kind);
     setActiveProductId(productId);
-    resetForm();
+    const product = products?.find((p) => p.id === productId);
+    resetForm(product?.mrp ?? null, kind === "opening" ? product?.purchasePrice ?? null : null);
   };
 
   const invalidate = async () => {
@@ -196,6 +207,9 @@ export default function StockPage() {
           ...base,
           quantity,
           costPrice: Number(form.costPrice) || 0,
+          batchNo: form.batchNo.trim() || null,
+          expiryDate: form.expiryDate || null,
+          mrp: form.mrp === "" ? null : Number(form.mrp),
         });
         toastSuccess("Opening stock recorded", "An opening stock entry was created.");
       } else if (action === "adjust") {
@@ -250,7 +264,13 @@ export default function StockPage() {
         title="Stock"
         description="Stock levels, movements and valuation."
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/inventory/opening-stock">
+              <Button variant="outline" size="sm">
+                <ClipboardPlus className="size-4" />
+                Bulk opening stock
+              </Button>
+            </Link>
             <Badge variant="warning" className="px-3 py-1">
               <TriangleAlert className="size-3" /> {lowCount} low
             </Badge>
@@ -558,7 +578,7 @@ export default function StockPage() {
                     autoFocus
                   />
                 </Field>
-                <Field label="Cost price" htmlFor="stock-cost">
+                <Field label="PTR / Purchase rate" htmlFor="stock-cost">
                   <Input
                     id="stock-cost"
                     type="number"
@@ -569,6 +589,39 @@ export default function StockPage() {
                     placeholder="e.g. 250.00"
                   />
                 </Field>
+                {tracksBatches ? (
+                  <Field label="Batch number" htmlFor="stock-batch">
+                    <Input
+                      id="stock-batch"
+                      value={form.batchNo}
+                      onChange={(event) => setForm((f) => ({ ...f, batchNo: event.target.value }))}
+                      placeholder="e.g. B-104"
+                    />
+                  </Field>
+                ) : null}
+                {tracksBatches ? (
+                  <Field label="Expiry date" htmlFor="stock-expiry">
+                    <Input
+                      id="stock-expiry"
+                      type="date"
+                      value={form.expiryDate}
+                      onChange={(event) => setForm((f) => ({ ...f, expiryDate: event.target.value }))}
+                    />
+                  </Field>
+                ) : null}
+                {showsMrp ? (
+                  <Field label="MRP" htmlFor="stock-mrp">
+                    <Input
+                      id="stock-mrp"
+                      type="number"
+                      step="0.01"
+                      min={0}
+                      value={form.mrp}
+                      onChange={(event) => setForm((f) => ({ ...f, mrp: event.target.value }))}
+                      placeholder="e.g. 320.00"
+                    />
+                  </Field>
+                ) : null}
               </div>
             ) : null}
 
