@@ -37,12 +37,12 @@ export function SidebarContent() {
           <ul className="space-y-0.5">
             {section.items.map((item) => {
               const Icon = item.icon;
-              const active = pathname === item.href;
+              const active = pathname === item.href || (item.children ? item.children.some((c) => pathname === c.href) : false);
               return (
                 <li key={item.href}>
                   <Link
                     href={item.href}
-                    aria-current={active ? "page" : undefined}
+                    aria-current={pathname === item.href ? "page" : undefined}
                     className={cn(
                       "flex items-center gap-2.5 rounded-md px-3 py-2 text-sm font-medium transition-colors",
                       active
@@ -58,6 +58,31 @@ export function SidebarContent() {
                       </span>
                     ) : null}
                   </Link>
+                  {item.children && item.children.length > 0 ? (
+                    <ul className="mt-0.5 space-y-0.5 pl-6">
+                      {item.children.map((child) => {
+                        const ChildIcon = child.icon;
+                        const childActive = pathname === child.href;
+                        return (
+                          <li key={child.href}>
+                            <Link
+                              href={child.href}
+                              aria-current={childActive ? "page" : undefined}
+                              className={cn(
+                                "flex items-center gap-2 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                                childActive
+                                  ? "bg-primary-muted text-primary"
+                                  : "text-muted-foreground hover:bg-accent hover:text-foreground"
+                              )}
+                            >
+                              <ChildIcon className="size-3.5 shrink-0" />
+                              <span className="truncate">{child.title}</span>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
                 </li>
               );
             })}

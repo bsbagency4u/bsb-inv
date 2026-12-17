@@ -27,6 +27,8 @@ import {
   ShieldCheck,
   ClipboardList,
   ClipboardPlus,
+  ClockAlert,
+  Pill,
   SlidersHorizontal,
 } from "lucide-react";
 
@@ -106,7 +108,20 @@ export const NAVIGATION: NavSection[] = [
   },
   {
     label: "Insights",
-    items: [{ title: "Reports", href: "/reports", icon: BarChart3, phase: 2 }],
+    items: [
+      {
+        title: "Reports",
+        href: "/reports",
+        icon: BarChart3,
+        phase: 2,
+        children: [
+          { title: "Stock & GST Overview", href: "/reports", icon: BarChart3, phase: 2 },
+          { title: "Expiry & Near-Expiry", href: "/reports/expiry", icon: ClockAlert, phase: 2 },
+          { title: "Drug Schedule (H/H1/X)", href: "/reports/schedule", icon: Pill, phase: 2 },
+          { title: "Purchase & Deals", href: "/reports/purchase", icon: Receipt, phase: 2 },
+        ],
+      },
+    ],
   },
   {
     label: "Account",
