@@ -14,8 +14,8 @@ import {
   supplyIncludesGoods,
 } from "./gst-einvoice";
 
-const REGULAR_GSTIN = "29AAAAA0000A1Z4";
-const BUYER_GSTIN = "27BBBBB0000B1ZX";
+const REGULAR_GSTIN = "29AAAAA0000A1ZY";
+const BUYER_GSTIN = "27BBBBB0000B1ZT";
 
 describe("evaluateEinvoiceEligibility", () => {
   const base = {

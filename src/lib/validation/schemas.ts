@@ -24,11 +24,11 @@ export function validateGstin(value: string | null | undefined): boolean {
   }
   const chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
   let sum = 0;
-  let factor = 2;
   for (let i = 0; i < 14; i++) {
     const num = chars.indexOf(v.charAt(i));
-    sum += num * factor;
-    factor = factor === 2 ? 1 : 2;
+    const factor = i % 2 === 0 ? 1 : 2;
+    const prod = num * factor;
+    sum += Math.floor(prod / 36) + (prod % 36);
   }
   const checkCodePoint = (36 - (sum % 36)) % 36;
   return chars.charAt(checkCodePoint) === v.charAt(14);

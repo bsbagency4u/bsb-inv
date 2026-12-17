@@ -19,7 +19,8 @@ import {
 describe("validateGstin", () => {
   it("accepts a well-formed GSTIN", () => {
     expect(validateGstin("27AAPFU0939F1ZV")).toBe(true);
-    expect(validateGstin("29ABCDE1234F1Z3")).toBe(true);
+    expect(validateGstin("09AQQPD7193P1ZU")).toBe(true);
+    expect(validateGstin("29ABCDE1234F1ZW")).toBe(true);
   });
 
   it("rejects a GSTIN with a bad checksum", () => {

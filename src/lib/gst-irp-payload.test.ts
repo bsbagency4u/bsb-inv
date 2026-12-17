@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { BusinessProfile, Customer, SalesInvoice } from "@/types/domain";
 import { buildEwayBillPayload, buildIrpInvoicePayload, payloadHash } from "./gst-irp-payload";
 
-const REGULAR_GSTIN = "29AAAAA0000A1Z4";
-const BUYER_GSTIN = "27BBBBB0000B1ZX";
+const REGULAR_GSTIN = "29AAAAA0000A1ZY";
+const BUYER_GSTIN = "27BBBBB0000B1ZT";
 
 const business: BusinessProfile = {
   id: "b-1",
