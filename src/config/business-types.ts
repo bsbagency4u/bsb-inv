@@ -26,6 +26,8 @@ export interface BusinessTypeDefinition {
   productAttributes: ProductAttributeDefinition[];
   /** Suggested navigation shortcuts. */
   highlights: string[];
+  /** Whether purchase entry supports MARG-style deal / free quantity schemes (e.g. 10+2). */
+  purchaseDealsEnabled?: boolean;
 }
 
 export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
@@ -47,6 +49,7 @@ export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
     label: "Wholesale",
     description: "Bulk distribution and wholesale supply.",
     highlights: ["Purchase", "Stock Transfers", "GST"],
+    purchaseDealsEnabled: true,
     productAttributes: [
       { key: "barcode", label: "Barcode / SKU", type: "text", group: "identity" },
       { key: "gst", label: "GST Rate", type: "number", group: "compliance" },
@@ -59,6 +62,7 @@ export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
     label: "Pharmacy",
     description: "Pharmacy and medicine retail.",
     highlights: ["Batch", "Expiry", "MRP"],
+    purchaseDealsEnabled: true,
     productAttributes: [
       { key: "batch", label: "Batch No.", type: "text", group: "sourcing" },
       { key: "expiry", label: "Expiry Date", type: "date", group: "stock" },
@@ -123,6 +127,7 @@ export const BUSINESS_TYPES: BusinessTypeDefinition[] = [
     label: "Distributor",
     description: "Distribution and logistics driven business.",
     highlights: ["Purchase", "Stock Transfers", "Customers"],
+    purchaseDealsEnabled: true,
     productAttributes: [
       { key: "barcode", label: "Barcode / SKU", type: "text", group: "identity" },
       { key: "gst", label: "GST Rate", type: "number", group: "compliance" },
@@ -175,6 +180,11 @@ export function businessShowsMrp(slug: string | null | undefined): boolean {
     businessTracksBatches(slug) ||
     getProductAttributesForType(slug).some((attribute) => attribute.key === "mrp")
   );
+}
+
+/** Purchase deal / free-qty UI is driven by the business-type registry. */
+export function businessSupportsPurchaseDeals(slug: string | null | undefined): boolean {
+  return getBusinessType(slug).purchaseDealsEnabled === true;
 }
 
 export const CURRENCIES = [

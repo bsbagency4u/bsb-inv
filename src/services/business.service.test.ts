@@ -69,6 +69,9 @@ function createMemoryRepositories(): Repositories {
       async getByUserId() {
         return null;
       },
+      async resolveEmailByUsername() {
+        return null;
+      },
       async update(_userId, input: Partial<SessionUser>) {
         return {
           id: "u-1",

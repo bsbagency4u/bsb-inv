@@ -625,6 +625,9 @@ export type PurchaseInvoiceItem = {
   amount: number;
   sale_unit: string | null;
   base_quantity: number | null;
+  free_quantity?: number | null;
+  free_base_quantity?: number | null;
+  deal_label?: string | null;
   gst_supply_type?: string | null;
   hsn?: string | null;
   itc_eligible?: boolean;
@@ -669,6 +672,9 @@ export type SalesInvoiceItem = {
   amount: number;
   sale_unit: string | null;
   base_quantity: number | null;
+  free_quantity?: number | null;
+  free_base_quantity?: number | null;
+  deal_label?: string | null;
   gst_supply_type?: string | null;
   hsn?: string | null;
 };
@@ -1188,6 +1194,10 @@ export type Database = {
       is_username_available: {
         Args: { p_username: string };
         Returns: boolean;
+      };
+      resolve_login_email: {
+        Args: { p_identifier: string };
+        Returns: string | null;
       };
     };
     Enums: Record<never, never>;

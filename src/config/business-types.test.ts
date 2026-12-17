@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BUSINESS_TYPES,
   businessShowsMrp,
+  businessSupportsPurchaseDeals,
   businessTracksBatches,
   getBusinessType,
   getProductAttributesForType,
@@ -60,6 +61,14 @@ describe("business-types registry", () => {
     expect(businessShowsMrp("retail")).toBe(true);
     expect(businessTracksBatches("wholesale")).toBe(false);
     expect(businessShowsMrp("wholesale")).toBe(false);
+  });
+
+  it("enables purchase deals for pharmacy, wholesale, and distributor", () => {
+    expect(businessSupportsPurchaseDeals("pharmacy")).toBe(true);
+    expect(businessSupportsPurchaseDeals("wholesale")).toBe(true);
+    expect(businessSupportsPurchaseDeals("distributor")).toBe(true);
+    expect(businessSupportsPurchaseDeals("retail")).toBe(false);
+    expect(businessSupportsPurchaseDeals("garments")).toBe(false);
   });
 
   it("product form attributes omit dedicated MRP, GST, HSN, unit and barcode fields", () => {

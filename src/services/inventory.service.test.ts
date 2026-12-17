@@ -487,6 +487,7 @@ function memoryRepositories() {
       async getByUserId() { return null; },
       async update() { throw new Error("not used"); },
       async isUsernameAvailable() { return true; },
+      async resolveEmailByUsername() { return null; },
       async upsertOwnProfile() { throw new Error("not used"); },
     },
     team: {

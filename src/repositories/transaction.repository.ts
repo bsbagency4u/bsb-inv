@@ -49,6 +49,9 @@ export interface LineItemInput {
   variantId?: string | null;
   batchId?: string | null;
   quantity: number;
+  freeQuantity?: number;
+  freeBaseQuantity?: number | null;
+  dealLabel?: string | null;
   unitPrice: number;
   gstRate: number;
   discount?: number;
@@ -317,11 +320,16 @@ const lineItemToPurchaseRow = (invoiceId: string, item: LineItemInput) => {
     amount: item.amount ?? taxable + tax,
     sale_unit: item.saleUnit ?? null,
     base_quantity: item.baseQuantity ?? item.quantity,
+    free_quantity: item.freeQuantity ?? 0,
+    free_base_quantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+    deal_label: item.dealLabel ?? null,
     gst_supply_type: item.gstSupplyType ?? null,
     hsn: item.hsn ?? null,
     itc_eligible: item.itcEligible ?? false,
   };
 };
+
+const PURCHASE_DEAL_COLUMNS = ["free_quantity", "free_base_quantity", "deal_label"];
 
 const lineItemToOrderRow = (orderId: string, item: LineItemInput) => ({
   purchase_order_id: orderId,
@@ -656,17 +664,32 @@ export class SupabaseTransactionRepository implements TransactionRepository {
     return { ...order, status };
   }
 
-  private async fetchPurchaseItems(invoiceId: string): Promise<LineItem[]> {
-    const { data, error } = await this.client
-      .from("purchase_invoice_items")
-      .select("*")
-      .eq("purchase_invoice_id", invoiceId);
-    if (error) throw error;
-    return (data ?? []).map((row) => ({
+  private mapPurchaseItemRow(row: {
+    product_id: string | null;
+    batch_id?: string | null;
+    quantity: number;
+    free_quantity?: number | null;
+    free_base_quantity?: number | null;
+    deal_label?: string | null;
+    unit_price: number;
+    gst_rate: number;
+    discount?: number | null;
+    taxable_amount?: number | null;
+    tax_amount?: number | null;
+    amount: number;
+    sale_unit?: string | null;
+    base_quantity?: number | null;
+    gst_supply_type?: string | null;
+    hsn?: string | null;
+  }): LineItem {
+    return {
       productId: row.product_id ?? "",
       variantId: null,
       batchId: row.batch_id ?? null,
       quantity: row.quantity,
+      freeQuantity: row.free_quantity ?? 0,
+      freeBaseQuantity: row.free_base_quantity ?? row.free_quantity ?? 0,
+      dealLabel: row.deal_label ?? null,
       unitPrice: row.unit_price,
       gstRate: row.gst_rate,
       discount: row.discount ?? 0,
@@ -677,7 +700,16 @@ export class SupabaseTransactionRepository implements TransactionRepository {
       baseQuantity: row.base_quantity ?? row.quantity,
       gstSupplyType: row.gst_supply_type ? normalizeGstSupplyType(row.gst_supply_type) : null,
       hsn: row.hsn ?? null,
-    }));
+    };
+  }
+
+  private async fetchPurchaseItems(invoiceId: string): Promise<LineItem[]> {
+    const { data, error } = await this.client
+      .from("purchase_invoice_items")
+      .select("*")
+      .eq("purchase_invoice_id", invoiceId);
+    if (error) throw error;
+    return (data ?? []).map((row) => this.mapPurchaseItemRow(row));
   }
 
   async listPurchaseInvoices(businessId: string): Promise<PurchaseInvoice[]> {
@@ -688,11 +720,23 @@ export class SupabaseTransactionRepository implements TransactionRepository {
       .order("invoice_date", { ascending: false });
     if (error) throw error;
     const rows = data ?? [];
-    const invoices: PurchaseInvoice[] = [];
-    for (const row of rows) {
-      invoices.push({ ...mapPurchaseInvoice(row), items: await this.fetchPurchaseItems(row.id) });
+    if (rows.length === 0) return [];
+    const invoiceIds = rows.map((row) => row.id);
+    const { data: itemRows, error: itemsError } = await this.client
+      .from("purchase_invoice_items")
+      .select("*")
+      .in("purchase_invoice_id", invoiceIds);
+    if (itemsError) throw itemsError;
+    const itemsByInvoice = new Map<string, LineItem[]>();
+    for (const itemRow of itemRows ?? []) {
+      const list = itemsByInvoice.get(itemRow.purchase_invoice_id) ?? [];
+      list.push(this.mapPurchaseItemRow(itemRow));
+      itemsByInvoice.set(itemRow.purchase_invoice_id, list);
     }
-    return invoices;
+    return rows.map((row) => ({
+      ...mapPurchaseInvoice(row),
+      items: itemsByInvoice.get(row.id) ?? [],
+    }));
   }
 
   async createPurchaseInvoice(
@@ -749,7 +793,13 @@ export class SupabaseTransactionRepository implements TransactionRepository {
           .from("purchase_invoice_items")
           .insert(
             rows.map((row) =>
-              omitColumns(row, [...GST_ITEM_COLUMNS, ...PURCHASE_ITEM_TAX_COLUMNS, "sale_unit", "base_quantity"])
+              omitColumns(row, [
+                ...GST_ITEM_COLUMNS,
+                ...PURCHASE_ITEM_TAX_COLUMNS,
+                ...PURCHASE_DEAL_COLUMNS,
+                "sale_unit",
+                "base_quantity",
+              ])
             )
           );
         if (fallback.error) throw annotateDatabaseError(fallback.error, "purchase_invoice_items", "insert");
@@ -824,7 +874,13 @@ export class SupabaseTransactionRepository implements TransactionRepository {
           .from("purchase_invoice_items")
           .insert(
             rows.map((row) =>
-              omitColumns(row, [...GST_ITEM_COLUMNS, ...PURCHASE_ITEM_TAX_COLUMNS, "sale_unit", "base_quantity"])
+              omitColumns(row, [
+                ...GST_ITEM_COLUMNS,
+                ...PURCHASE_ITEM_TAX_COLUMNS,
+                ...PURCHASE_DEAL_COLUMNS,
+                "sale_unit",
+                "base_quantity",
+              ])
             )
           );
         if (fallback.error) throw annotateDatabaseError(fallback.error, "purchase_invoice_items", "insert");

@@ -7,6 +7,7 @@ export interface ProfileRepository {
   getByUserId(userId: string): Promise<SessionUser | null>;
   update(userId: string, input: Partial<SessionUser>): Promise<SessionUser>;
   isUsernameAvailable(username: string, excludeUserId?: string): Promise<boolean>;
+  resolveEmailByUsername(username: string): Promise<string | null>;
   upsertOwnProfile(userId: string, input: Partial<SessionUser> & { email?: string }): Promise<SessionUser>;
 }
 
@@ -63,6 +64,24 @@ export class SupabaseProfileRepository implements ProfileRepository {
       if (current?.username?.toLowerCase() === normalized) return true;
     }
     return false;
+  }
+
+  async resolveEmailByUsername(username: string): Promise<string | null> {
+    const normalized = username.trim().toLowerCase();
+    if (!normalized) return null;
+    const { data, error } = await this.client.rpc("resolve_login_email", {
+      p_identifier: normalized,
+    });
+    if (error) {
+      const { data: row, error: lookupError } = await this.client
+        .from("profiles")
+        .select("email")
+        .ilike("username", normalized)
+        .maybeSingle();
+      if (lookupError) throw lookupError;
+      return row?.email ?? null;
+    }
+    return data ?? null;
   }
 
   async upsertOwnProfile(

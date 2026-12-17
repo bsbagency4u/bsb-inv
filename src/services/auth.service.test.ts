@@ -41,6 +41,11 @@ function memoryProfiles(): ProfileRepository {
       if (!owner) return true;
       return Boolean(excludeUserId && owner === excludeUserId);
     },
+    async resolveEmailByUsername(username) {
+      const owner = taken.get(username.trim().toLowerCase());
+      if (!owner) return null;
+      return rows.get(owner)?.email ?? null;
+    },
     async upsertOwnProfile(userId, input) {
       const username = input.username?.toLowerCase() ?? null;
       if (username) {
@@ -119,5 +124,13 @@ describe("AuthService (demo mode)", () => {
   it("does not expose the password on the session user", async () => {
     const user = await auth.signIn({ email: "a@b.com", password: "secret123" });
     expect("password" in user).toBe(false);
+  });
+
+  it("signs in with username and password", async () => {
+    await auth.signUp(validSignup);
+    const user = await auth.signIn({ email: "priya_s", password: "secret123" });
+    expect(user.username).toBe("priya_s");
+    expect(user.email).toBe("priya@example.com");
+    expect(await auth.hasSession()).toBe(true);
   });
 });

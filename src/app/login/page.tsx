@@ -105,7 +105,7 @@ export default function LoginPage() {
             </CardTitle>
             <CardDescription>
               {mode === "login"
-                ? "Sign in with your email and password."
+                ? "Sign in with your username or email and password."
                 : "Register to start managing your business."}
             </CardDescription>
           </CardHeader>
@@ -131,12 +131,12 @@ export default function LoginPage() {
 
             {mode === "login" ? (
               <form onSubmit={loginForm.handleSubmit(submitLogin)} className="space-y-4" noValidate>
-                <Field label="Email" htmlFor="email" required error={loginForm.formState.errors.email?.message}>
+                <Field label="Username or email" htmlFor="email" required error={loginForm.formState.errors.email?.message}>
                   <Input
                     id="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="you@example.com"
+                    type="text"
+                    autoComplete="username"
+                    placeholder="username or you@example.com"
                     {...loginForm.register("email")}
                     invalid={Boolean(loginForm.formState.errors.email)}
                   />

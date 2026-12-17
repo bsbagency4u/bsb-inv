@@ -35,9 +35,16 @@ import { normalizeError } from "@/lib/errors";
 import { cn, formatCurrency } from "@/lib/utils";
 import {
   businessShowsMrp,
+  businessSupportsPurchaseDeals,
   businessTracksBatches,
   getProductAttributesForType,
 } from "@/config/business-types";
+import {
+  calculateDealFreeQty,
+  effectiveUnitCost,
+  formatDealSummary,
+  parseDealRatio,
+} from "@/lib/purchase-deals";
 import {
   convertLine,
   defaultPurchaseUnitKind,
@@ -62,6 +69,8 @@ interface PurchaseLine {
   productId: string;
   variantId: string | null;
   quantity: number;
+  freeQuantity: number;
+  dealLabel: string;
   unitKind: UnitKind;
   rateBasis: RateBasis;
   unitPrice: number;
@@ -258,6 +267,7 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
   const currency = business?.currency ?? "INR";
   const tracksBatches = businessTracksBatches(business?.type);
   const showsMrp = businessShowsMrp(business?.type);
+  const supportsDeals = businessSupportsPurchaseDeals(business?.type);
   const showsManufacturer = getProductAttributesForType(business?.type).some((item) => item.key === "manufacturer");
   const pricesIncludeTax = taxDefaults?.pricesIncludeTax ?? false;
   const supplier = suppliers?.find((item) => item.id === supplierId) ?? null;
@@ -286,6 +296,12 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
     return map;
   }, [variants]);
 
+  const batchById = React.useMemo(() => {
+    const map = new Map<string, (typeof productBatches extends Array<infer T> | undefined ? T : never)>();
+    for (const batch of productBatches ?? []) map.set(batch.id, batch);
+    return map;
+  }, [productBatches]);
+
   if (invoiceId && loadedInvoice && !hydrated && products && productBatches) {
     setExistingInvoice(loadedInvoice);
     setSupplierId(loadedInvoice.supplierId);
@@ -299,14 +315,16 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
     if (loadedInvoice.paidAmount > 0) setPaidAmount(String(loadedInvoice.paidAmount));
     setLines(
       loadedInvoice.items.map((item) => {
-        const product = products.find((row) => row.id === item.productId);
+        const product = productById.get(item.productId);
         const packaging = packagingFromProduct(product ?? { unit: "pcs" });
-        const batch = productBatches.find((row) => row.id === item.batchId);
+        const batch = item.batchId ? batchById.get(item.batchId) : undefined;
         return {
           key: newLineKey(),
           productId: item.productId,
           variantId: item.variantId ?? null,
           quantity: item.quantity,
+          freeQuantity: item.freeQuantity ?? 0,
+          dealLabel: item.dealLabel ?? "",
           unitKind: unitKindFromSaleUnit(item.saleUnit, packaging),
           rateBasis: item.saleUnit && packaging.packUnit && item.saleUnit.toUpperCase() === packaging.packUnit.toUpperCase() ? "pack" : "base",
           unitPrice: item.unitPrice,
@@ -331,42 +349,50 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
   const outstanding = supplierLedger?.balance.outstanding ?? 0;
 
   const invoiceDiscount = Math.max(0, Number(discount) || 0);
-  const totals = gst.computeTotals(
-    lines.map((line) => {
-      const product = productById.get(line.productId);
-      const packaging = packagingFromProduct(product ?? { unit: "pcs" });
-      const converted = convertLine({
-        quantity: line.quantity,
-        unitKind: line.unitKind,
-        rateBasis: line.rateBasis,
-        unitPrice: line.unitPrice,
-        packaging,
-        mode: "purchase",
-      });
-      return {
-        quantity: converted.quantity,
-        unitPrice: converted.quantity > 0 ? converted.lineAmount / converted.quantity : converted.unitPrice,
-        gstRate: gstEnabled ? line.gstRate : 0,
-        discount: line.discount,
-      };
-    }),
-    { intraState, discount: invoiceDiscount, pricesIncludeTax }
+  const totals = React.useMemo(
+    () =>
+      gst.computeTotals(
+        lines.map((line) => {
+          const product = productById.get(line.productId);
+          const packaging = packagingFromProduct(product ?? { unit: "pcs" });
+          const converted = convertLine({
+            quantity: line.quantity,
+            unitKind: line.unitKind,
+            rateBasis: line.rateBasis,
+            unitPrice: line.unitPrice,
+            packaging,
+            mode: "purchase",
+          });
+          return {
+            quantity: converted.quantity,
+            unitPrice: converted.quantity > 0 ? converted.lineAmount / converted.quantity : converted.unitPrice,
+            gstRate: gstEnabled ? line.gstRate : 0,
+            discount: line.discount,
+          };
+        }),
+        { intraState, discount: invoiceDiscount, pricesIncludeTax }
+      ),
+    [lines, productById, gstEnabled, intraState, invoiceDiscount, pricesIncludeTax]
   );
 
   const amountToPay = totals.total;
-  const gstDocumentType = classifyGstDocument({
-    side: "purchase",
-    registrationType: business?.gstRegistrationType ?? "regular",
-    businessState: business?.state ?? null,
-    partyState: supplier?.state ?? null,
-    partyPlaceOfSupplyState: supplier?.placeOfSupplyState ?? null,
-    partyRegistrationType: supplier?.gstRegistrationType ?? null,
-    lines: lines.map((line) => ({
-      supplyType: normalizeGstSupplyType(productById.get(line.productId)?.gstSupplyType),
-      rate: gstEnabled ? line.gstRate : 0,
-    })),
-    defaultIntraState: intraState,
-  }).documentType;
+  const gstDocumentType = React.useMemo(
+    () =>
+      classifyGstDocument({
+        side: "purchase",
+        registrationType: business?.gstRegistrationType ?? "regular",
+        businessState: business?.state ?? null,
+        partyState: supplier?.state ?? null,
+        partyPlaceOfSupplyState: supplier?.placeOfSupplyState ?? null,
+        partyRegistrationType: supplier?.gstRegistrationType ?? null,
+        lines: lines.map((line) => ({
+          supplyType: normalizeGstSupplyType(productById.get(line.productId)?.gstSupplyType),
+          rate: gstEnabled ? line.gstRate : 0,
+        })),
+        defaultIntraState: intraState,
+      }).documentType,
+    [business?.gstRegistrationType, business?.state, supplier?.state, supplier?.placeOfSupplyState, supplier?.gstRegistrationType, lines, productById, gstEnabled, intraState]
+  );
   const simplePaid = paidAmount === "" ? 0 : Math.max(0, Number(paidAmount) || 0);
   const splitPaid = paymentSplits.reduce((sum, split) => sum + Math.max(0, Number(split.amount) || 0), 0);
   const amountPaid = splitPayment ? splitPaid : simplePaid;
@@ -388,6 +414,10 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
       const packaging = packagingFromProduct(product ?? { unit: "pcs" });
       return {
         name: product?.name ?? "Item",
+        description:
+          line.freeQuantity > 0
+            ? `Deal: ${formatDealSummary(line.quantity, line.freeQuantity, line.unitKind === "pack" && packaging.packUnit ? packaging.packUnit : packaging.unit)}`
+            : null,
         sku: product?.sku ?? null,
         hsn: product?.hsn ?? taxDefaults?.defaultHsnCode ?? null,
         batchNo: line.batchNo.trim() || null,
@@ -431,6 +461,8 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
       productId: product.id,
       variantId: variant?.id ?? null,
       quantity: 1,
+      freeQuantity: 0,
+      dealLabel: "",
       unitKind,
       rateBasis: unitKind === "pack" ? "pack" : "base",
       unitPrice: variant?.purchasePrice ?? product.purchasePrice,
@@ -471,7 +503,22 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
   };
 
   const updateLine = (key: string, patch: Partial<PurchaseLine>) => {
-    setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+    setLines((current) =>
+      current.map((line) => {
+        if (line.key !== key) return line;
+        const next = { ...line, ...patch };
+        if (
+          patch.freeQuantity === undefined &&
+          (patch.quantity !== undefined || patch.dealLabel !== undefined)
+        ) {
+          const parsed = parseDealRatio(next.dealLabel);
+          if (parsed) {
+            next.freeQuantity = calculateDealFreeQty(next.quantity, next.dealLabel);
+          }
+        }
+        return next;
+      })
+    );
   };
 
   const removeLine = (key: string) => {
@@ -594,6 +641,8 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
           productId: line.productId,
           variantId: line.variantId,
           quantity: line.quantity,
+          freeQuantity: supportsDeals ? Math.max(0, line.freeQuantity || 0) : 0,
+          dealLabel: supportsDeals ? line.dealLabel.trim() || null : null,
           unitKind: line.unitKind,
           rateBasis: line.rateBasis,
           unitPrice: line.unitPrice,
@@ -995,6 +1044,8 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
                         <TableHead className="min-w-[110px]">Unit / Pack</TableHead>
                         <TableHead className="min-w-[120px]">Rate basis</TableHead>
                         <TableHead className="min-w-[96px] text-right">Bill Qty</TableHead>
+                        {supportsDeals ? <TableHead className="min-w-[96px]">Deal</TableHead> : null}
+                        {supportsDeals ? <TableHead className="min-w-[88px] text-right">Free Qty</TableHead> : null}
                         <TableHead className="min-w-[128px] text-right">Purchase Rate</TableHead>
                         <TableHead className="min-w-[110px] text-right">Discount</TableHead>
                         <TableHead className="min-w-[120px] text-right">Taxable</TableHead>
@@ -1152,6 +1203,48 @@ export function PurchaseInvoiceForm({ invoiceId }: { invoiceId?: string } = {}) 
                                 aria-label={`Quantity for ${product?.name ?? "product"}`}
                               />
                             </TableCell>
+                            {supportsDeals ? (
+                              <TableCell className="min-w-[96px] align-middle py-3">
+                                <Input
+                                  value={line.dealLabel}
+                                  onChange={(event) => updateLine(line.key, { dealLabel: event.target.value })}
+                                  placeholder="10+2"
+                                  className={cn(controlClass, "min-w-[88px] px-3 tabular-nums")}
+                                  aria-label={`Deal scheme for ${product?.name ?? "product"}`}
+                                />
+                              </TableCell>
+                            ) : null}
+                            {supportsDeals ? (
+                              <TableCell className="min-w-[88px] align-middle py-3">
+                                <Input
+                                  type="number"
+                                  step="any"
+                                  min={0}
+                                  value={line.freeQuantity}
+                                  onChange={(event) =>
+                                    updateLine(line.key, {
+                                      freeQuantity: Math.max(0, Number(event.target.value) || 0),
+                                    })
+                                  }
+                                  className={cn(controlClass, "min-w-[80px] px-3 text-right tabular-nums")}
+                                  aria-label={`Free quantity for ${product?.name ?? "product"}`}
+                                />
+                                {line.freeQuantity > 0 ? (
+                                  <p className="mt-1 text-[11px] text-muted-foreground text-right tabular-nums whitespace-nowrap">
+                                    Eff.{" "}
+                                    {formatCurrency(
+                                      effectiveUnitCost({
+                                        billedQty: line.quantity,
+                                        freeQty: line.freeQuantity,
+                                        unitPrice: line.unitPrice,
+                                        discount: line.discount,
+                                      }),
+                                      currency
+                                    )}
+                                  </p>
+                                ) : null}
+                              </TableCell>
+                            ) : null}
                             <TableCell className="min-w-[128px] align-middle py-3">
                               <Input
                                 type="number"

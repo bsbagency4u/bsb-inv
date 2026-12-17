@@ -335,6 +335,9 @@ function memoryRepositories() {
               variantId: item.variantId ?? null,
               batchId: item.batchId ?? null,
               quantity: item.quantity,
+              freeQuantity: item.freeQuantity ?? 0,
+              freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+              dealLabel: item.dealLabel ?? null,
               unitPrice: item.unitPrice,
               gstRate: item.gstRate,
               discount: item.discount ?? 0,
@@ -383,6 +386,9 @@ function memoryRepositories() {
               variantId: item.variantId ?? null,
               batchId: item.batchId ?? null,
               quantity: item.quantity,
+              freeQuantity: item.freeQuantity ?? 0,
+              freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+              dealLabel: item.dealLabel ?? null,
               unitPrice: item.unitPrice,
               gstRate: item.gstRate,
               discount: item.discount ?? 0,
@@ -494,6 +500,9 @@ function memoryRepositories() {
               variantId: item.variantId ?? null,
               batchId: item.batchId ?? null,
               quantity: item.quantity,
+              freeQuantity: item.freeQuantity ?? 0,
+              freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+              dealLabel: item.dealLabel ?? null,
               unitPrice: item.unitPrice,
               gstRate: item.gstRate,
               discount: item.discount ?? 0,
@@ -544,6 +553,9 @@ function memoryRepositories() {
               variantId: item.variantId ?? null,
               batchId: item.batchId ?? null,
               quantity: item.quantity,
+              freeQuantity: item.freeQuantity ?? 0,
+              freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+              dealLabel: item.dealLabel ?? null,
               unitPrice: item.unitPrice,
               gstRate: item.gstRate,
               discount: item.discount ?? 0,
@@ -884,6 +896,7 @@ function memoryRepositories() {
       async getByUserId() { return null; },
       async update() { throw new Error("not used"); },
       async isUsernameAvailable() { return true; },
+      async resolveEmailByUsername() { return null; },
       async upsertOwnProfile() { throw new Error("not used"); },
     },
     team: {
@@ -2460,6 +2473,91 @@ describe("TransactionService", () => {
         items: [{ name: "Custom work", quantity: 1, unitPrice: 500, gstRate: 18 }],
       });
       await expect(transactions.convertQuotationToInvoice("b-1", "u-1", quotation.id)).rejects.toThrow(/catalogue product/i);
+    });
+  });
+
+  describe("purchase deals (MARG-style schemes)", () => {
+    it("bills and taxes only billed qty while adding billed + free qty to stock and computing effective batch cost", async () => {
+      const product = await services.repos.products.createProduct("b-1", "u-1", {
+        name: "Paracetamol 500mg",
+        unit: "tab",
+        packUnit: "strip",
+        unitsPerPack: 10,
+        gstRate: 12,
+        purchasePrice: 100,
+        salePrice: 15,
+        lowStockThreshold: 10,
+      });
+
+      const invoice = await transactions.createPurchaseInvoice("b-1", "u-1", "PB-DEAL-1", {
+        items: [
+          {
+            productId: product.id,
+            quantity: 10,
+            freeQuantity: 2,
+            dealLabel: "10+2",
+            unitKind: "pack",
+            rateBasis: "pack",
+            unitPrice: 100,
+            gstRate: 12,
+            batchNo: "B-102",
+            mrp: 150,
+          },
+        ],
+      });
+
+      // Billed 10 strips @ 100 = 1000 + 12% GST = 1120 (free 2 strips are not billed)
+      expect(invoice.subtotal).toBe(1000);
+      expect(invoice.taxTotal).toBe(120);
+      expect(invoice.total).toBe(1120);
+      expect(invoice.items[0]?.freeQuantity).toBe(2);
+      expect(invoice.items[0]?.freeBaseQuantity).toBe(20);
+      expect(invoice.items[0]?.dealLabel).toBe("10+2");
+
+      // Total stock IN = (10 + 2) * 10 = 120 tablets
+      const balances = await services.repos.products.listBalances("b-1", product.id);
+      const totalStock = balances.reduce((sum, b) => sum + b.quantity, 0);
+      expect(totalStock).toBe(120);
+
+      // Effective batch cost per tablet = 1000 / 120 = 8.3333
+      const batches = await services.repos.products.listBatches("b-1", product.id);
+      expect(batches[0]?.purchasePrice).toBeCloseTo(8.3333, 4);
+    });
+
+    it("adds billed + free qty to stock when completing a draft purchase bill", async () => {
+      const product = await services.repos.products.createProduct("b-1", "u-1", {
+        name: "Amoxicillin 250mg",
+        unit: "cap",
+        packUnit: "strip",
+        unitsPerPack: 10,
+        gstRate: 12,
+        purchasePrice: 80,
+        salePrice: 12,
+        lowStockThreshold: 10,
+      });
+
+      const draft = await transactions.createPurchaseInvoice("b-1", "u-1", "PB-DEAL-DRAFT", {
+        asDraft: true,
+        items: [
+          {
+            productId: product.id,
+            quantity: 20,
+            freeQuantity: 3,
+            dealLabel: "20+3",
+            unitKind: "pack",
+            rateBasis: "pack",
+            unitPrice: 80,
+            gstRate: 12,
+          },
+        ],
+      });
+
+      let balances = await services.repos.products.listBalances("b-1", product.id);
+      expect(balances.reduce((sum, b) => sum + b.quantity, 0)).toBe(0);
+
+      await transactions.completePurchaseInvoice("b-1", "u-1", draft.id);
+      balances = await services.repos.products.listBalances("b-1", product.id);
+      expect(balances.reduce((sum, b) => sum + b.quantity, 0)).toBe(230);
     });
   });
 });

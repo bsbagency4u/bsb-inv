@@ -65,6 +65,9 @@ const lineToModel = (item: LineItemInput): LineItem => {
 
 const lineToPurchaseModel = (item: LineItemInput): LineItem => ({
   ...lineToModel(item),
+  freeQuantity: item.freeQuantity ?? 0,
+  freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+  dealLabel: item.dealLabel ?? null,
   receivedQuantity: undefined,
 });
 

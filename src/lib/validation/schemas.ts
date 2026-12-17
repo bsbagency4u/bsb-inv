@@ -147,8 +147,21 @@ export const USERNAME = z
     "Username must start with a letter and contain only letters, numbers and underscores."
   );
 
+const EMAIL_SCHEMA = z.string().trim().toLowerCase().email("Enter a valid email address.");
+
 export const loginSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address."),
+  email: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, "Username or email is required.")
+    .refine(
+      (value) =>
+        value.includes("@")
+          ? EMAIL_SCHEMA.safeParse(value).success
+          : USERNAME.safeParse(value).success,
+      "Enter a valid username or email address."
+    ),
   password: z.string().min(1, "Password is required."),
 });
 

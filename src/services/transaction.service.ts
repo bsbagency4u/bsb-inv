@@ -79,6 +79,12 @@ export interface CartItemInput {
   expiryDate?: string | null;
   mrp?: number | null;
   quantity: number;
+  /** Bonus/free quantity on purchase deals (e.g. 2 in a 10+2 scheme). */
+  freeQuantity?: number;
+  /** Free quantity converted into base stock units. */
+  freeBaseQuantity?: number | null;
+  /** Optional scheme/deal label (e.g. "10+2"). */
+  dealLabel?: string | null;
   unitPrice: number;
   gstRate: number;
   discount?: number;
@@ -449,6 +455,9 @@ export class TransactionService {
       amount: computed?.amount,
       saleUnit: item.saleUnit ?? null,
       baseQuantity: item.baseQuantity ?? item.quantity,
+      freeQuantity: item.freeQuantity ?? 0,
+      freeBaseQuantity: item.freeBaseQuantity ?? item.freeQuantity ?? 0,
+      dealLabel: item.dealLabel ?? null,
       gstSupplyType: item.gstSupplyType ?? null,
       hsn: item.hsn ?? null,
       itcEligible,
@@ -479,6 +488,20 @@ export class TransactionService {
     if (baseQuantity <= 0) {
       throw AppError.validation("Line items need a positive quantity and a valid price.");
     }
+    const freeQuantity = mode === "purchase" ? Math.max(0, Number(item.freeQuantity ?? 0)) : 0;
+    if (mode === "purchase" && item.freeQuantity != null && Number(item.freeQuantity) < 0) {
+      throw AppError.validation("Free quantity cannot be negative.");
+    }
+    const freeBaseQuantity =
+      mode === "purchase" && freeQuantity > 0
+        ? item.freeBaseQuantity ?? toBaseQuantity(freeQuantity, converted.unitKind, packaging)
+        : 0;
+    const totalStockBaseQty = baseQuantity + freeBaseQuantity;
+    const netLineCost = Math.max(0, converted.lineAmount - (item.discount ?? 0));
+    const effectiveBaseUnitCost =
+      mode === "purchase" && totalStockBaseQty > 0 && (freeBaseQuantity > 0 || (item.discount ?? 0) > 0)
+        ? Math.round((netLineCost / totalStockBaseQty) * 10000) / 10000
+        : converted.baseUnitCost;
     const commercialRate =
       converted.quantity > 0 ? converted.lineAmount / converted.quantity : converted.unitPrice;
     return {
@@ -488,7 +511,10 @@ export class TransactionService {
       unitPrice: commercialRate,
       saleUnit: item.saleUnit ?? converted.saleUnit,
       baseQuantity,
-      baseUnitCost: converted.baseUnitCost,
+      freeQuantity,
+      freeBaseQuantity,
+      dealLabel: mode === "purchase" ? item.dealLabel?.trim() || null : null,
+      baseUnitCost: effectiveBaseUnitCost,
       gstSupplyType: item.gstSupplyType ?? product.gstSupplyType,
       hsn: item.hsn ?? product.hsn,
       reverseCharge: item.reverseCharge ?? product.reverseCharge,
@@ -529,8 +555,13 @@ export class TransactionService {
     };
   }
 
-  private stockQuantity(item: CartItemInput): number {
-    return item.baseQuantity ?? item.quantity;
+  private stockQuantity(item: {
+    quantity: number;
+    baseQuantity?: number | null;
+    freeQuantity?: number;
+    freeBaseQuantity?: number | null;
+  }): number {
+    return (item.baseQuantity ?? item.quantity) + (item.freeBaseQuantity ?? item.freeQuantity ?? 0);
   }
 
   private async assertSaleStock(businessId: string, item: CartItemInput): Promise<void> {
@@ -690,7 +721,7 @@ export class TransactionService {
       throw AppError.conflict("This bill has purchase returns. Reverse those first.");
     }
     for (const item of invoice.items) {
-      const needed = item.baseQuantity ?? item.quantity;
+      const needed = this.stockQuantity(item);
       if (needed <= 0) continue;
       const balances = await this.repos.products.listBalances(businessId, item.productId);
       const available = balances
@@ -1375,7 +1406,7 @@ export class TransactionService {
         userId,
         item.productId,
         item.variantId ?? null,
-        item.baseQuantity ?? item.quantity,
+        this.stockQuantity(item),
         invoice.id,
         "purchase_invoice",
         warehouseId ?? null,

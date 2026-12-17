@@ -108,12 +108,14 @@ describe("businessProfileSchema", () => {
 });
 
 describe("loginSchema", () => {
-  it("accepts valid credentials", () => {
+  it("accepts valid email or username credentials", () => {
     expect(loginSchema.safeParse({ email: "a@b.com", password: "secret" }).success).toBe(true);
+    expect(loginSchema.safeParse({ email: "priya_s", password: "secret" }).success).toBe(true);
   });
 
-  it("rejects an invalid email", () => {
-    expect(loginSchema.safeParse({ email: "nope", password: "secret" }).success).toBe(false);
+  it("rejects an invalid identifier", () => {
+    expect(loginSchema.safeParse({ email: "nope@", password: "secret" }).success).toBe(false);
+    expect(loginSchema.safeParse({ email: "1bad", password: "secret" }).success).toBe(false);
   });
 
   it("rejects an empty password", () => {

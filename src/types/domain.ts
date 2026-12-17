@@ -925,6 +925,12 @@ export interface LineItem {
   variantId?: string | null;
   batchId?: string | null;
   quantity: number;
+  /** Bonus/free quantity from MARG-style purchase deals (e.g. 10+2). */
+  freeQuantity?: number;
+  /** Free quantity converted into base stock units. */
+  freeBaseQuantity?: number | null;
+  /** Optional deal/scheme label (e.g. "10+2"). */
+  dealLabel?: string | null;
   unitPrice: number;
   gstRate: number;
   discount: number;

@@ -46,6 +46,15 @@ export class LocalProfileRepository implements ProfileRepository {
     return Boolean(excludeUserId && owner === excludeUserId);
   }
 
+  async resolveEmailByUsername(username: string): Promise<string | null> {
+    const normalized = username.trim().toLowerCase();
+    if (!normalized) return null;
+    const stored = readStorage<SessionUser | null>(KEY, null);
+    if (stored?.username?.toLowerCase() === normalized) return stored.email;
+    if (DEMO_USER.username?.toLowerCase() === normalized) return DEMO_USER.email;
+    return null;
+  }
+
   async upsertOwnProfile(
     userId: string,
     input: Partial<SessionUser> & { email?: string }

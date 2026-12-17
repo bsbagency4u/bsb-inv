@@ -75,20 +75,34 @@ export class AuthService {
       throw AppError.validation(first?.message ?? "Invalid credentials.");
     }
 
-    const { email, password } = parsed.data;
+    const { email: identifier, password } = parsed.data;
+    const isEmail = identifier.includes("@");
 
     if (!isSupabaseConfigured()) {
       if (password.length < 6) {
         throw AppError.validation("Password must be at least 6 characters.");
       }
-      setDemoSession({ userId: DEMO_USER.id, email, signedInAt: new Date().toISOString() });
-      return { ...DEMO_USER, email };
+      const resolvedEmail = isEmail
+        ? identifier
+        : ((await this.profiles?.resolveEmailByUsername(identifier)) ?? `${identifier}@demo.local`);
+      const resolvedUsername = isEmail ? DEMO_USER.username : identifier;
+      setDemoSession({ userId: DEMO_USER.id, email: resolvedEmail, signedInAt: new Date().toISOString() });
+      return { ...DEMO_USER, email: resolvedEmail, username: resolvedUsername };
     }
 
     const client = getBrowserClient();
     if (!client) throw AppError.internal("Supabase client unavailable.");
 
-    const { data, error } = await client.auth.signInWithPassword({ email, password });
+    let loginEmail = identifier;
+    if (!isEmail) {
+      const resolved = await this.profiles?.resolveEmailByUsername(identifier);
+      if (!resolved) {
+        throw AppError.auth("Invalid username or password.");
+      }
+      loginEmail = resolved;
+    }
+
+    const { data, error } = await client.auth.signInWithPassword({ email: loginEmail, password });
     if (error) friendlyAuthError(error);
     if (!data.user) throw AppError.auth("Sign-in did not return a user.");
     return mapAuthUser(data.user);
