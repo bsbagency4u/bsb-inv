@@ -1020,6 +1020,13 @@ export type SalesInvoiceStatus =
   | "cancelled"
   | "returned";
 
+export type RecipientClassification =
+  | "b2b_regular"
+  | "b2b_composition"
+  | "b2c_unregistered"
+  | "b2c_walkin_named"
+  | "b2c_walkin_anonymous";
+
 export interface SalesInvoice {
   id: string;
   businessId: string;
@@ -1042,6 +1049,16 @@ export interface SalesInvoice {
   gstRegistrationSnapshot?: GstRegistrationType | null;
   intraState?: boolean;
   reverseCharge?: boolean;
+  /** Party & B2B/B2C snapshot captured at billing time (supports named walk-ins without customer master). */
+  partyNameSnapshot?: string | null;
+  partyPhoneSnapshot?: string | null;
+  partyAddressSnapshot?: string | null;
+  partyGstinSnapshot?: string | null;
+  partyRegistrationTypeSnapshot?: string | null;
+  partyStateSnapshot?: string | null;
+  placeOfSupplySnapshot?: string | null;
+  recipientClassificationSnapshot?: RecipientClassification | string | null;
+  createdBy?: string | null;
   createdAt: string;
   updatedAt: string;
 }

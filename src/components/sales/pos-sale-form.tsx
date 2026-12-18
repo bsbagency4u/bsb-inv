@@ -144,6 +144,8 @@ export function PosSaleForm({
   const [customerMode, setCustomerMode] = React.useState<CustomerMode>("walkin");
   const [customerId, setCustomerId] = React.useState<string | null>(null);
   const [walkInName, setWalkInName] = React.useState("");
+  const [walkInPhone, setWalkInPhone] = React.useState("");
+  const [walkInGstin, setWalkInGstin] = React.useState("");
   const [doctorName, setDoctorName] = React.useState("");
   const [invoiceDate, setInvoiceDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [warehouseId, setWarehouseId] = React.useState("");
@@ -369,7 +371,9 @@ export function PosSaleForm({
     } else {
       setCustomerMode("walkin");
       setCustomerId(null);
-      setWalkInName(walkInNameFromNotes(loadedInvoice.notes) ?? "");
+      setWalkInName(loadedInvoice.partyNameSnapshot ?? walkInNameFromNotes(loadedInvoice.notes) ?? "");
+      setWalkInPhone(loadedInvoice.partyPhoneSnapshot ?? "");
+      setWalkInGstin(loadedInvoice.partyGstinSnapshot ?? "");
     }
     setDoctorName(doctorNameFromNotes(loadedInvoice.notes) ?? "");
     setNotes(loadedInvoice.notes);
@@ -794,6 +798,8 @@ export function PosSaleForm({
       const payload = {
         customerId: customerMode === "existing" ? customerId : null,
         walkInName: customerMode === "walkin" ? walkInName.trim() : null,
+        walkInPhone: customerMode === "walkin" ? (walkInPhone.trim() || null) : null,
+        walkInGstin: customerMode === "walkin" ? (walkInGstin.trim().toUpperCase() || null) : null,
         warehouseId: warehouseValue || null,
         invoiceDate,
         notes: extraNotes || null,
@@ -1107,7 +1113,29 @@ export function PosSaleForm({
                 </Button>
               </div>
               {customerMode === "walkin" ? (
-                <p className="text-xs text-muted-foreground">No customer account will be created.</p>
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <Field label="Mobile (optional)" htmlFor="pos-walkin-phone">
+                      <Input
+                        id="pos-walkin-phone"
+                        value={walkInPhone}
+                        onChange={(event) => setWalkInPhone(event.target.value)}
+                        placeholder="Phone number"
+                        className={controlClass}
+                      />
+                    </Field>
+                    <Field label="GSTIN (optional, for B2B)" htmlFor="pos-walkin-gstin">
+                      <Input
+                        id="pos-walkin-gstin"
+                        value={walkInGstin}
+                        onChange={(event) => setWalkInGstin(event.target.value.toUpperCase())}
+                        placeholder="15-digit GSTIN"
+                        className={controlClass}
+                      />
+                    </Field>
+                  </div>
+                  <p className="text-xs text-muted-foreground">No customer account will be created; party snapshot is saved on the bill.</p>
+                </div>
               ) : null}
               {tracksBatches ? (
                 <Field label="Prescribing Doctor (optional)" htmlFor="pos-doctor">

@@ -661,6 +661,14 @@ export type SalesInvoice = {
   gst_registration_snapshot?: string | null;
   intra_state?: boolean;
   reverse_charge?: boolean;
+  party_name_snapshot?: string | null;
+  party_phone_snapshot?: string | null;
+  party_address_snapshot?: string | null;
+  party_gstin_snapshot?: string | null;
+  party_registration_type_snapshot?: string | null;
+  party_state_snapshot?: string | null;
+  place_of_supply_snapshot?: string | null;
+  recipient_classification_snapshot?: string | null;
 }
 
 export type SalesInvoiceItem = {

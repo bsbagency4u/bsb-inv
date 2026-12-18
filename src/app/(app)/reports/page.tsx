@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Boxes, FileText, Landmark, Wallet } from "lucide-react";
+import { BarChart3, Boxes, FileText, Landmark, LayoutGrid, Wallet } from "lucide-react";
+import { EnterpriseReportsHub } from "@/components/reports/enterprise-reports-hub";
 import { useSession } from "@/components/providers/session-provider";
 import { getClientServices } from "@/services";
 import { PageHeader } from "@/components/layout/page-header";
@@ -33,7 +34,7 @@ import type { ReportPeriod } from "@/types/domain";
 
 export default function ReportsPage() {
   const { business, user } = useSession();
-  const [tab, setTab] = React.useState("stock");
+  const [tab, setTab] = React.useState("centre");
   const [period, setPeriod] = React.useState<ReportPeriod>(defaultPeriod);
 
   const outstandingKind = tab === "payables" ? "payables" : "receivables";
@@ -109,6 +110,7 @@ export default function ReportsPage() {
       <div className="space-y-4 p-6">
         <Tabs
           tabs={[
+            { value: "centre", label: "Reports Centre", icon: <LayoutGrid className="size-4" /> },
             { value: "stock", label: "Stock", icon: <Boxes className="size-4" /> },
             { value: "finance", label: "Finance", icon: <Landmark className="size-4" /> },
             { value: "sales", label: "Sales", icon: <FileText className="size-4" /> },
@@ -119,6 +121,8 @@ export default function ReportsPage() {
           value={tab}
           onValueChange={setTab}
         />
+
+        {tab === "centre" ? <EnterpriseReportsHub /> : null}
 
         {tab === "stock" && business ? (
           <StockReportsCentre businessId={business.id} currency={currency} />
@@ -142,7 +146,7 @@ export default function ReportsPage() {
           />
         ) : null}
 
-        {tab !== "stock" && tab !== "finance" && tab !== "gst" && totals ? (
+        {tab !== "centre" && tab !== "stock" && tab !== "finance" && tab !== "gst" && totals ? (
           <div className="flex flex-wrap gap-3">
             <Badge variant="info" className="px-3 py-1 text-sm">
               {tab === "receivables" || tab === "payables" ? "Outstanding" : "Total"}: {formatCurrency(totals.amount, currency)}
@@ -153,9 +157,9 @@ export default function ReportsPage() {
           </div>
         ) : null}
 
-        {tab !== "stock" && tab !== "finance" && tab !== "gst" && query.isLoading ? (
+        {tab !== "centre" && tab !== "stock" && tab !== "finance" && tab !== "gst" && query.isLoading ? (
           <LoadingState label="Loading report…" />
-        ) : tab !== "stock" && tab !== "finance" && tab !== "gst" && query.isError ? (
+        ) : tab !== "centre" && tab !== "stock" && tab !== "finance" && tab !== "gst" && query.isError ? (
           <ErrorState
             error={normalizeError(query.error).userMessage}
             onRetry={() => query.refetch()}

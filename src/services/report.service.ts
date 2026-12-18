@@ -10,6 +10,15 @@ import type {
 } from "@/types/domain";
 import { LedgerService, type OutstandingFilters } from "./ledger.service";
 import { runStockReport, listStockReportDefinitions } from "@/reports/engine";
+import { runCustomReport, runEnterpriseReport } from "@/reports/enterprise-engine";
+import type { EnterpriseDataset } from "@/reports/enterprise-helpers";
+import type {
+  CustomReportConfig,
+  EnterpriseFilterOptions,
+  EnterpriseReportQuery,
+  EnterpriseReportResult,
+} from "@/reports/enterprise-types";
+import { extractDoctorFromNotes } from "@/reports/enterprise-helpers";
 import type { ReportCatalog } from "@/reports/engine";
 import type {
   ReportDefinition,
@@ -497,6 +506,141 @@ export class ReportService {
       batches: catalog.batches.map((item) => ({ value: item.id, label: item.batchNo })),
       statuses: STOCK_STATUSES,
       movementTypes: MOVEMENT_TYPE_LABELS.map((item) => ({ value: item.value, label: item.label })),
+    };
+  }
+
+  private async loadEnterpriseDataset(businessId: string): Promise<EnterpriseDataset> {
+    const [
+      salesInvoices,
+      salesReturns,
+      purchaseInvoices,
+      purchaseOrders,
+      purchaseReturns,
+      customers,
+      suppliers,
+      products,
+      batches,
+      categories,
+      brands,
+      warehouses,
+      locations,
+      movements,
+      payments,
+      members,
+    ] = await Promise.all([
+      this.repos.transactions.listSalesInvoices(businessId),
+      this.repos.transactions.listSalesReturns(businessId),
+      this.repos.transactions.listPurchaseInvoices(businessId),
+      this.repos.transactions.listPurchaseOrders(businessId),
+      this.repos.transactions.listPurchaseReturns(businessId),
+      this.repos.parties.listCustomers(businessId),
+      this.repos.parties.listSuppliers(businessId),
+      this.repos.products.listProducts(businessId),
+      this.repos.products.listBatches(businessId),
+      this.repos.products.listCategories(businessId),
+      this.repos.inventory.listBrands(businessId),
+      this.repos.inventory.listWarehouses(businessId),
+      this.repos.inventory.listLocations(businessId),
+      this.repos.products.listMovements(businessId, undefined, 20_000),
+      this.repos.transactions.listPayments(businessId),
+      this.repos.team.listMembers(businessId).catch(() => []),
+    ]);
+
+    return {
+      salesInvoices,
+      salesReturns,
+      purchaseInvoices,
+      purchaseOrders,
+      purchaseReturns,
+      customers,
+      suppliers,
+      products,
+      batches,
+      categories,
+      brands,
+      warehouses,
+      locations,
+      movements,
+      payments,
+      cashiers: members.map((m) => ({
+        userId: m.userId,
+        name: m.fullName || m.email || m.userId.slice(0, 8),
+      })),
+    };
+  }
+
+  async runEnterpriseReport(
+    businessId: string,
+    query: EnterpriseReportQuery
+  ): Promise<EnterpriseReportResult> {
+    const dataset = await this.loadEnterpriseDataset(businessId);
+    return runEnterpriseReport(dataset, query);
+  }
+
+  async runCustomReport(
+    businessId: string,
+    config: CustomReportConfig
+  ): Promise<EnterpriseReportResult> {
+    const dataset = await this.loadEnterpriseDataset(businessId);
+    return runCustomReport(dataset, config);
+  }
+
+  async enterpriseFilterOptions(businessId: string): Promise<EnterpriseFilterOptions> {
+    const [customers, suppliers, products, categories, brands, warehouses, locations, batches, modes, members, sales] =
+      await Promise.all([
+        this.repos.parties.listCustomers(businessId),
+        this.repos.parties.listSuppliers(businessId),
+        this.repos.products.listProducts(businessId),
+        this.repos.products.listCategories(businessId),
+        this.repos.inventory.listBrands(businessId),
+        this.repos.inventory.listWarehouses(businessId),
+        this.repos.inventory.listLocations(businessId),
+        this.repos.products.listBatches(businessId),
+        this.repos.transactions.listPaymentModes(businessId).catch(() => []),
+        this.repos.team.listMembers(businessId).catch(() => []),
+        this.repos.transactions.listSalesInvoices(businessId),
+      ]);
+
+    const salts = new Set<string>();
+    const hsns = new Set<string>();
+    const gstRates = new Set<number>();
+    for (const p of products) {
+      const salt = String(p.attributes?.salt ?? p.attributes?.genericName ?? p.attributes?.composition ?? "").trim();
+      if (salt) salts.add(salt);
+      if (p.hsn) hsns.add(p.hsn);
+      gstRates.add(p.gstRate);
+    }
+    const doctors = new Set<string>();
+    for (const inv of sales) {
+      const doc = extractDoctorFromNotes(inv.notes);
+      if (doc) doctors.add(doc);
+    }
+
+    return {
+      customers: customers.map((c) => ({ value: c.id, label: c.name })),
+      suppliers: suppliers.map((s) => ({ value: s.id, label: s.name })),
+      products: products.map((p) => ({ value: p.id, label: p.sku ? `${p.name} (${p.sku})` : p.name })),
+      categories: categories.map((c) => ({ value: c.id, label: c.name })),
+      brands: brands.map((b) => ({ value: b.id, label: b.name })),
+      warehouses: warehouses.map((w) => ({ value: w.id, label: w.name })),
+      locations: locations.map((l) => ({ value: l.id, label: l.name })),
+      batches: batches.map((b) => ({ value: b.id, label: b.batchNo })),
+      paymentModes: modes.length > 0
+        ? modes.map((m) => ({ value: m.code, label: m.name }))
+        : [
+            { value: "cash", label: "Cash" },
+            { value: "upi", label: "UPI" },
+            { value: "card", label: "Card" },
+            { value: "bank", label: "Bank Transfer" },
+          ],
+      cashiers: members.map((m) => ({
+        value: m.userId,
+        label: m.fullName || m.email || m.userId.slice(0, 8),
+      })),
+      doctors: [...doctors].sort().map((d) => ({ value: d, label: d })),
+      salts: [...salts].sort().map((s) => ({ value: s, label: s })),
+      hsns: [...hsns].sort().map((h) => ({ value: h, label: h })),
+      gstRates: [...gstRates].sort((a, b) => a - b).map((r) => ({ value: String(r), label: `${r}%` })),
     };
   }
 }

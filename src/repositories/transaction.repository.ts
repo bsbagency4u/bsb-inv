@@ -92,6 +92,14 @@ export interface SalesHeaderInput {
   paymentMode?: string | null;
   notes?: string | null;
   gst?: GstDocumentSnapshot;
+  partyNameSnapshot?: string | null;
+  partyPhoneSnapshot?: string | null;
+  partyAddressSnapshot?: string | null;
+  partyGstinSnapshot?: string | null;
+  partyRegistrationTypeSnapshot?: string | null;
+  partyStateSnapshot?: string | null;
+  placeOfSupplySnapshot?: string | null;
+  recipientClassificationSnapshot?: string | null;
 }
 
 export interface PurchaseOrderHeaderInput {
@@ -122,6 +130,14 @@ export interface PurchaseInvoiceHeaderInput {
   paidAmount: number;
   notes?: string | null;
   gst?: GstDocumentSnapshot;
+  partyNameSnapshot?: string | null;
+  partyPhoneSnapshot?: string | null;
+  partyAddressSnapshot?: string | null;
+  partyGstinSnapshot?: string | null;
+  partyRegistrationTypeSnapshot?: string | null;
+  partyStateSnapshot?: string | null;
+  placeOfSupplySnapshot?: string | null;
+  recipientClassificationSnapshot?: string | null;
 }
 
 export interface PaymentAllocationInput {
@@ -268,7 +284,28 @@ const GST_SNAPSHOT_COLUMNS = [
   "reverse_charge",
   "supplier_gstin",
   "itc_eligible",
+  "party_name_snapshot",
+  "party_phone_snapshot",
+  "party_address_snapshot",
+  "party_gstin_snapshot",
+  "party_registration_type_snapshot",
+  "party_state_snapshot",
+  "place_of_supply_snapshot",
+  "recipient_classification_snapshot",
 ] as const;
+
+function partySnapshotColumns(header: SalesHeaderInput) {
+  return {
+    party_name_snapshot: header.partyNameSnapshot ?? null,
+    party_phone_snapshot: header.partyPhoneSnapshot ?? null,
+    party_address_snapshot: header.partyAddressSnapshot ?? null,
+    party_gstin_snapshot: header.partyGstinSnapshot ?? null,
+    party_registration_type_snapshot: header.partyRegistrationTypeSnapshot ?? null,
+    party_state_snapshot: header.partyStateSnapshot ?? null,
+    place_of_supply_snapshot: header.placeOfSupplySnapshot ?? header.gst?.placeOfSupplyState ?? null,
+    recipient_classification_snapshot: header.recipientClassificationSnapshot ?? null,
+  };
+}
 
 const GST_ITEM_COLUMNS = ["gst_supply_type", "hsn", "itc_eligible"] as const;
 const PURCHASE_ITEM_TAX_COLUMNS = ["discount", "taxable_amount", "tax_amount"] as const;
@@ -433,6 +470,7 @@ export class SupabaseTransactionRepository implements TransactionRepository {
       notes: header.notes ?? null,
       created_by: userId,
       ...gstHeaderColumns(header.gst),
+      ...partySnapshotColumns(header),
     };
     let data;
     {
@@ -486,6 +524,7 @@ export class SupabaseTransactionRepository implements TransactionRepository {
       payment_mode: header.paymentMode ?? null,
       notes: header.notes ?? null,
       ...gstHeaderColumns(header.gst),
+      ...partySnapshotColumns(header),
     };
     let data;
     {

@@ -121,8 +121,13 @@ export interface PaymentAllocation {
 
 export interface SalesInput {
   customerId?: string | null;
-  /** Walk-in display name. Stored in notes; no customer account is created. */
+  /** Walk-in display name. Stored in notes & party snapshot; no customer account is created. */
   walkInName?: string | null;
+  walkInPhone?: string | null;
+  walkInAddress?: string | null;
+  walkInGstin?: string | null;
+  walkInRegistrationType?: "regular" | "composition" | "unregistered" | null;
+  walkInState?: string | null;
   warehouseId?: string | null;
   invoiceDate?: string;
   dueDate?: string | null;
@@ -408,6 +413,62 @@ export class TransactionService {
         itcEligible,
         supplierGstin: side === "purchase" ? (party?.gstin ?? null) : undefined,
       },
+    };
+  }
+
+  private async buildSalesPartySnapshot(
+    businessId: string,
+    customerId: string | null | undefined,
+    input: SalesInput,
+    placeOfSupplyState: string | null | undefined
+  ) {
+    const customer = customerId
+      ? await this.repos.parties.getCustomer(businessId, customerId)
+      : null;
+    const name = customer?.name ?? (input.walkInName?.trim() || null);
+    const phone = customer?.phone ?? (input.walkInPhone?.trim() || null);
+    const address = customer?.address ?? (input.walkInAddress?.trim() || null);
+    const gstin = (customer?.gstin ?? input.walkInGstin?.trim() ?? "")
+      .trim()
+      .toUpperCase() || null;
+    const regType =
+      customer?.gstRegistrationType ??
+      input.walkInRegistrationType ??
+      (gstin ? "regular" : "unregistered");
+    const partyState = customer?.state ?? (input.walkInState?.trim() || null);
+    const pos =
+      customer?.placeOfSupplyState ??
+      placeOfSupplyState ??
+      partyState ??
+      null;
+
+    let recipientClassification:
+      | "b2b_regular"
+      | "b2b_composition"
+      | "b2c_unregistered"
+      | "b2c_walkin_named"
+      | "b2c_walkin_anonymous";
+    if (gstin && regType === "composition") {
+      recipientClassification = "b2b_composition";
+    } else if (gstin && regType === "regular") {
+      recipientClassification = "b2b_regular";
+    } else if (customerId) {
+      recipientClassification = "b2c_unregistered";
+    } else if (name) {
+      recipientClassification = "b2c_walkin_named";
+    } else {
+      recipientClassification = "b2c_walkin_anonymous";
+    }
+
+    return {
+      partyNameSnapshot: name,
+      partyPhoneSnapshot: phone,
+      partyAddressSnapshot: address,
+      partyGstinSnapshot: gstin,
+      partyRegistrationTypeSnapshot: regType,
+      partyStateSnapshot: partyState,
+      placeOfSupplySnapshot: pos,
+      recipientClassificationSnapshot: recipientClassification,
     };
   }
 
@@ -880,6 +941,13 @@ export class TransactionService {
       };
     });
 
+    const partySnapshot = await this.buildSalesPartySnapshot(
+      businessId,
+      input.customerId,
+      input,
+      gstResolved.snapshot.placeOfSupplyState
+    );
+
     const invoice = await this.repos.transactions.createSalesInvoice(
       businessId,
       userId,
@@ -897,6 +965,7 @@ export class TransactionService {
         paymentMode: payments[0]?.mode ?? null,
         notes: this.composeSalesNotes(input),
         gst: gstResolved.snapshot,
+        ...partySnapshot,
       },
       lineInputs
     );
@@ -1082,12 +1151,20 @@ export class TransactionService {
         hsn: item.hsn ?? null,
       };
     });
+    const targetCustomerId = input.customerId ?? existing.customerId;
+    const partySnapshot = await this.buildSalesPartySnapshot(
+      businessId,
+      targetCustomerId,
+      input,
+      gstResolved.snapshot.placeOfSupplyState
+    );
+
     const invoice = await this.repos.transactions.updateSalesInvoice(
       businessId,
       invoiceId,
       {
         invoiceNo: existing.invoiceNo,
-        customerId: input.customerId ?? existing.customerId,
+        customerId: targetCustomerId,
         invoiceDate: guard.documentDate,
         dueDate: input.dueDate ?? existing.dueDate,
         status: asDraft ? "draft" : paymentState.status,
@@ -1099,6 +1176,7 @@ export class TransactionService {
         paymentMode: paymentState.payments[0]?.mode ?? existing.paymentMode,
         notes: this.composeSalesNotes(input) ?? existing.notes,
         gst: gstResolved.snapshot,
+        ...partySnapshot,
       },
       lineInputs
     );
