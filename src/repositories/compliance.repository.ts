@@ -317,7 +317,10 @@ export class SupabaseComplianceRepository implements ComplianceRepository {
       .select("*")
       .eq("business_id", businessId)
       .order("document_date", { ascending: false });
-    if (error) throw error;
+    if (error) {
+      if (error.code === "PGRST205" || error.code === "42P01") return [];
+      throw error;
+    }
     return (data ?? []).map(mapEinvoice);
   }
 
@@ -329,7 +332,10 @@ export class SupabaseComplianceRepository implements ComplianceRepository {
       .eq("document_kind", documentKind)
       .eq("document_id", documentId)
       .maybeSingle();
-    if (error) throw error;
+    if (error) {
+      if (error.code === "PGRST205" || error.code === "42P01") return null;
+      throw error;
+    }
     return data ? mapEinvoice(data) : null;
   }
 

@@ -374,7 +374,9 @@ export class ReportService {
   async gstReportsSnapshot(businessId: string, period: ReportPeriod): Promise<GstReportsSnapshot> {
     const snapshot = await this.financeSnapshot(businessId, period);
     const books = await this.ledger.loadBooks(businessId);
-    const einvoices = this.repos.compliance ? await this.repos.compliance.listEinvoices(businessId) : [];
+    const einvoices = this.repos.compliance
+      ? await this.repos.compliance.listEinvoices(businessId).catch(() => [])
+      : [];
     const irnByKey = new Map(
       einvoices
         .filter((item) => item.status === "generated" && item.irn)
