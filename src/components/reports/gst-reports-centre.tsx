@@ -40,6 +40,7 @@ import {
 } from "@/lib/gst-reports";
 import { fyContaining, fyOptions, taxPeriodPresets } from "@/lib/gst-period";
 import { downloadCsv, printReport } from "@/reports/export";
+import { GstnCompliancePanel } from "@/components/reports/gstn-compliance-panel";
 import type { GstReportsSnapshot } from "@/services/report.service";
 import type { GstRegistrationType, ReportPeriod } from "@/types/domain";
 
@@ -443,7 +444,14 @@ export function GstReportsCentre({
   const documents = gstDocumentTypes(snapshot.sales);
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
+    <div className="space-y-6">
+      <GstnCompliancePanel
+        businessId={businessId}
+        currency={currency}
+        period={period}
+        financialYear={financialYear}
+      />
+      <div className="grid gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
       <aside className="rounded-lg border border-border bg-surface p-3">
         <p className="px-2 pb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">GST reports</p>
         <div className="space-y-3">
@@ -1036,6 +1044,7 @@ export function GstReportsCentre({
           CSV and print are preview exports from books. They are not filing-ready returns. 2B compare stays under Reports → Finance → GST recon.
         </p>
       </div>
+    </div>
     </div>
   );
 }

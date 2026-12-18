@@ -18,7 +18,20 @@ import type {
   EnterpriseReportQuery,
   EnterpriseReportResult,
 } from "@/reports/enterprise-types";
-import { extractDoctorFromNotes } from "@/reports/enterprise-helpers";
+import {
+  buildCompositionReport,
+  buildGstr1FullReport,
+  buildGstr3bFullReport,
+  buildGstr9AnnualReport,
+  parseGstr2bInput,
+  reconcileGstr2b,
+  type CompositionComplianceReport,
+  type Gstr1FullReport,
+  type Gstr3bFullReport,
+  type Gstr9AnnualReport,
+  type ImsStatus,
+  type Recon2bSummary,
+} from "@/lib/gstn-compliance";
 import type { ReportCatalog } from "@/reports/engine";
 import type {
   ReportDefinition,
@@ -81,6 +94,18 @@ import {
   type Gstr4Result,
 } from "@/lib/gst-reports";
 
+
+import { extractDoctorFromNotes } from "@/reports/enterprise-helpers";
+
+export interface GstnCompliancePack {
+  period: ReportPeriod;
+  businessGstin: string | null;
+  registrationType: GstRegistrationType;
+  gstr1: Gstr1FullReport;
+  gstr3b: Gstr3bFullReport;
+  composition: CompositionComplianceReport;
+  gstr9: Gstr9AnnualReport;
+}
 
 export interface FinanceSnapshot {
   period: ReportPeriod;
@@ -642,5 +667,70 @@ export class ReportService {
       hsns: [...hsns].sort().map((h) => ({ value: h, label: h })),
       gstRates: [...gstRates].sort((a, b) => a - b).map((r) => ({ value: String(r), label: `${r}%` })),
     };
+  }
+
+  async gstnCompliancePack(
+    businessId: string,
+    period: ReportPeriod,
+    options?: { compositionRatePct?: number; financialYear?: string }
+  ): Promise<GstnCompliancePack> {
+    const [business, salesInvoices, salesReturns, purchaseInvoices, purchaseReturns, customers] =
+      await Promise.all([
+        this.repos.businesses.getById(businessId),
+        this.repos.transactions.listSalesInvoices(businessId),
+        this.repos.transactions.listSalesReturns(businessId),
+        this.repos.transactions.listPurchaseInvoices(businessId),
+        this.repos.transactions.listPurchaseReturns(businessId),
+        this.repos.parties.listCustomers(businessId),
+      ]);
+    const regType = business?.gstRegistrationType ?? "unregistered";
+    const profile = {
+      gstRegistrationType: regType,
+      state: business?.state ?? null,
+      gstin: business?.gstin ?? null,
+    };
+    const gstr1 = buildGstr1FullReport(profile, period, salesInvoices, salesReturns, customers);
+    const gstr3b = buildGstr3bFullReport(profile, period, gstr1, purchaseInvoices, purchaseReturns);
+    const composition = buildCompositionReport(
+      profile,
+      period,
+      salesInvoices,
+      purchaseInvoices,
+      options?.compositionRatePct ?? 1
+    );
+    const gstr9 = buildGstr9AnnualReport(
+      profile,
+      options?.financialYear ?? business?.financialYear ?? "2026-27",
+      period,
+      salesInvoices,
+      salesReturns,
+      purchaseInvoices,
+      purchaseReturns,
+      customers
+    );
+
+    return {
+      period,
+      businessGstin: business?.gstin ?? null,
+      registrationType: regType,
+      gstr1,
+      gstr3b,
+      composition,
+      gstr9,
+    };
+  }
+
+  async reconcileGstr2bFromText(
+    businessId: string,
+    period: ReportPeriod,
+    rawPortalText: string,
+    imsOverrides: Record<string, ImsStatus> = {}
+  ): Promise<Recon2bSummary> {
+    const [purchaseInvoices, suppliers] = await Promise.all([
+      this.repos.transactions.listPurchaseInvoices(businessId),
+      this.repos.parties.listSuppliers(businessId),
+    ]);
+    const portalInvoices = parseGstr2bInput(rawPortalText);
+    return reconcileGstr2b(period, purchaseInvoices, suppliers, portalInvoices, imsOverrides);
   }
 }
