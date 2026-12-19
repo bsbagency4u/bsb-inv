@@ -1,3 +1,4 @@
+import { readStorage, writeStorage } from "./local-data";
 import type {
   Account,
   AccountingPeriod,
@@ -18,26 +19,66 @@ import type {
   JournalEntryCreateInput,
 } from "../accounting.repository";
 
+const STORAGE_KEY = "accounting:v1";
+
+interface AccountingStore {
+  accounts: Record<string, Account[]>;
+  periods: Record<string, AccountingPeriod[]>;
+  entries: Record<string, JournalEntry[]>;
+  costCentres: Record<string, CostCentre[]>;
+  budgets: Record<string, BudgetEntry[]>;
+  bankAccounts: Record<string, BankAccount[]>;
+  bankLines: Record<string, BankStatementLine[]>;
+  assets: Record<string, FixedAsset[]>;
+  recurring: Record<string, RecurringJournal[]>;
+}
+
+const emptyStore = (): AccountingStore => ({
+  accounts: {},
+  periods: {},
+  entries: {},
+  costCentres: {},
+  budgets: {},
+  bankAccounts: {},
+  bankLines: {},
+  assets: {},
+  recurring: {},
+});
+
 let seq = 1;
 const uid = (prefix: string) => `${prefix}-${Date.now()}-${seq++}`;
 
 export class LocalAccountingRepository implements AccountingRepository {
-  private accounts = new Map<string, Account[]>();
-  private periods = new Map<string, AccountingPeriod[]>();
-  private entries = new Map<string, JournalEntry[]>();
-  private costCentres = new Map<string, CostCentre[]>();
-  private budgets = new Map<string, BudgetEntry[]>();
-  private bankAccounts = new Map<string, BankAccount[]>();
-  private bankLines = new Map<string, BankStatementLine[]>();
-  private assets = new Map<string, FixedAsset[]>();
-  private recurring = new Map<string, RecurringJournal[]>();
+  private fallbackStore: AccountingStore = emptyStore();
+
+  private loadStore(): AccountingStore {
+    const raw = readStorage<Partial<AccountingStore>>(STORAGE_KEY, this.fallbackStore);
+    return {
+      accounts: raw.accounts ?? {},
+      periods: raw.periods ?? {},
+      entries: raw.entries ?? {},
+      costCentres: raw.costCentres ?? {},
+      budgets: raw.budgets ?? {},
+      bankAccounts: raw.bankAccounts ?? {},
+      bankLines: raw.bankLines ?? {},
+      assets: raw.assets ?? {},
+      recurring: raw.recurring ?? {},
+    };
+  }
+
+  private saveStore(store: AccountingStore): void {
+    this.fallbackStore = store;
+    writeStorage(STORAGE_KEY, store);
+  }
 
   async listAccounts(businessId: string): Promise<Account[]> {
-    return [...(this.accounts.get(businessId) ?? [])].sort((a, b) => a.code.localeCompare(b.code));
+    const store = this.loadStore();
+    return [...(store.accounts[businessId] ?? [])].sort((a, b) => a.code.localeCompare(b.code));
   }
 
   async createAccount(businessId: string, input: AccountCreateInput): Promise<Account> {
-    const list = this.accounts.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.accounts[businessId] ?? [];
     if (list.some((a) => a.code === input.code)) {
       throw new Error(`Account code ${input.code} already exists.`);
     }
@@ -60,21 +101,26 @@ export class LocalAccountingRepository implements AccountingRepository {
       createdAt: now,
       updatedAt: now,
     };
-    this.accounts.set(businessId, [...list, acc]);
+    store.accounts[businessId] = [...list, acc];
+    this.saveStore(store);
     return acc;
   }
 
   async updateAccount(businessId: string, accountId: string, patch: Partial<AccountCreateInput> & { isActive?: boolean }): Promise<Account> {
-    const list = this.accounts.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.accounts[businessId] ?? [];
     const idx = list.findIndex((a) => a.id === accountId);
     if (idx < 0) throw new Error("Account not found.");
     const updated = { ...list[idx], ...patch, updatedAt: new Date().toISOString() };
     list[idx] = updated;
+    store.accounts[businessId] = list;
+    this.saveStore(store);
     return updated;
   }
 
   async seedAccounts(businessId: string, inputs: AccountCreateInput[]): Promise<Account[]> {
-    const list = this.accounts.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.accounts[businessId] ?? [];
     const existingCodes = new Set(list.map((a) => a.code));
     for (const input of inputs) {
       if (!existingCodes.has(input.code)) {
@@ -85,11 +131,13 @@ export class LocalAccountingRepository implements AccountingRepository {
   }
 
   async listPeriods(businessId: string): Promise<AccountingPeriod[]> {
-    return [...(this.periods.get(businessId) ?? [])];
+    const store = this.loadStore();
+    return [...(store.periods[businessId] ?? [])];
   }
 
   async upsertPeriod(businessId: string, period: Omit<AccountingPeriod, "id" | "businessId">): Promise<AccountingPeriod> {
-    const list = this.periods.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.periods[businessId] ?? [];
     const idx = list.findIndex((p) => p.financialYear === period.financialYear);
     const next: AccountingPeriod = {
       id: idx >= 0 ? list[idx].id : uid("per"),
@@ -97,16 +145,20 @@ export class LocalAccountingRepository implements AccountingRepository {
       ...period,
     };
     if (idx >= 0) list[idx] = next;
-    else this.periods.set(businessId, [...list, next]);
+    else list.push(next);
+    store.periods[businessId] = list;
+    this.saveStore(store);
     return next;
   }
 
   async listJournalEntries(businessId: string): Promise<JournalEntry[]> {
-    return [...(this.entries.get(businessId) ?? [])];
+    const store = this.loadStore();
+    return [...(store.entries[businessId] ?? [])];
   }
 
   async createJournalEntry(businessId: string, input: JournalEntryCreateInput): Promise<JournalEntry> {
-    const list = this.entries.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.entries[businessId] ?? [];
     if (
       input.sourceId &&
       input.status === "posted" &&
@@ -157,7 +209,8 @@ export class LocalAccountingRepository implements AccountingRepository {
       createdAt: now,
       updatedAt: now,
     };
-    this.entries.set(businessId, [entry, ...list]);
+    store.entries[businessId] = [entry, ...list];
+    this.saveStore(store);
     return entry;
   }
 
@@ -167,7 +220,8 @@ export class LocalAccountingRepository implements AccountingRepository {
     status: JournalEntryStatus,
     extra?: { approvedBy?: string | null; postedAt?: string | null }
   ): Promise<void> {
-    const list = this.entries.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.entries[businessId] ?? [];
     const idx = list.findIndex((e) => e.id === entryId);
     if (idx < 0) throw new Error("Journal entry not found.");
     list[idx] = {
@@ -177,48 +231,61 @@ export class LocalAccountingRepository implements AccountingRepository {
       postedAt: extra?.postedAt ?? list[idx].postedAt,
       updatedAt: new Date().toISOString(),
     };
+    store.entries[businessId] = list;
+    this.saveStore(store);
   }
 
   async listCostCentres(businessId: string): Promise<CostCentre[]> {
-    return [...(this.costCentres.get(businessId) ?? [])];
+    const store = this.loadStore();
+    return [...(store.costCentres[businessId] ?? [])];
   }
 
   async createCostCentre(businessId: string, input: { code: string; name: string; category: CostCentreCategory }): Promise<CostCentre> {
-    const list = this.costCentres.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.costCentres[businessId] ?? [];
     const item: CostCentre = { id: uid("cc"), businessId, ...input, isActive: true, createdAt: new Date().toISOString() };
-    this.costCentres.set(businessId, [...list, item]);
+    store.costCentres[businessId] = [...list, item];
+    this.saveStore(store);
     return item;
   }
 
   async listBudgets(businessId: string): Promise<BudgetEntry[]> {
-    return [...(this.budgets.get(businessId) ?? [])];
+    const store = this.loadStore();
+    return [...(store.budgets[businessId] ?? [])];
   }
 
   async createBudget(businessId: string, input: Omit<BudgetEntry, "id" | "businessId" | "createdAt">): Promise<BudgetEntry> {
-    const list = this.budgets.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.budgets[businessId] ?? [];
     const item: BudgetEntry = { id: uid("bdg"), businessId, ...input, createdAt: new Date().toISOString() };
-    this.budgets.set(businessId, [...list, item]);
+    store.budgets[businessId] = [...list, item];
+    this.saveStore(store);
     return item;
   }
 
   async listBankAccounts(businessId: string): Promise<BankAccount[]> {
-    return [...(this.bankAccounts.get(businessId) ?? [])];
+    const store = this.loadStore();
+    return [...(store.bankAccounts[businessId] ?? [])];
   }
 
   async createBankAccount(businessId: string, input: Omit<BankAccount, "id" | "businessId" | "createdAt">): Promise<BankAccount> {
-    const list = this.bankAccounts.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.bankAccounts[businessId] ?? [];
     const item: BankAccount = { id: uid("ba"), businessId, ...input, createdAt: new Date().toISOString() };
-    this.bankAccounts.set(businessId, [...list, item]);
+    store.bankAccounts[businessId] = [...list, item];
+    this.saveStore(store);
     return item;
   }
 
   async listBankStatementLines(businessId: string, bankAccountId?: string): Promise<BankStatementLine[]> {
-    const all = this.bankLines.get(businessId) ?? [];
+    const store = this.loadStore();
+    const all = store.bankLines[businessId] ?? [];
     return bankAccountId ? all.filter((l) => l.bankAccountId === bankAccountId) : [...all];
   }
 
   async importBankStatementLines(businessId: string, bankAccountId: string, lines: ParsedBankLineInput[]): Promise<BankStatementLine[]> {
-    const existing = this.bankLines.get(businessId) ?? [];
+    const store = this.loadStore();
+    const existing = store.bankLines[businessId] ?? [];
     const hashes = new Set(existing.filter((e) => e.bankAccountId === bankAccountId).map((e) => e.lineHash));
     const added: BankStatementLine[] = [];
     for (const l of lines) {
@@ -241,7 +308,8 @@ export class LocalAccountingRepository implements AccountingRepository {
         createdAt: new Date().toISOString(),
       });
     }
-    this.bankLines.set(businessId, [...added, ...existing]);
+    store.bankLines[businessId] = [...added, ...existing];
+    this.saveStore(store);
     return added;
   }
 
@@ -252,7 +320,8 @@ export class LocalAccountingRepository implements AccountingRepository {
     matchedJournalLineId?: string | null,
     userId?: string | null
   ): Promise<void> {
-    const list = this.bankLines.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.bankLines[businessId] ?? [];
     const idx = list.findIndex((l) => l.id === lineId);
     if (idx < 0) return;
     list[idx] = {
@@ -262,35 +331,46 @@ export class LocalAccountingRepository implements AccountingRepository {
       reconciledAt: status === "reconciled" ? new Date().toISOString() : null,
       reconciledBy: status === "reconciled" ? (userId ?? null) : null,
     };
+    store.bankLines[businessId] = list;
+    this.saveStore(store);
   }
 
   async listFixedAssets(businessId: string): Promise<FixedAsset[]> {
-    return [...(this.assets.get(businessId) ?? [])];
+    const store = this.loadStore();
+    return [...(store.assets[businessId] ?? [])];
   }
 
   async createFixedAsset(businessId: string, input: Omit<FixedAsset, "id" | "businessId" | "createdAt">): Promise<FixedAsset> {
-    const list = this.assets.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.assets[businessId] ?? [];
     const item: FixedAsset = { id: uid("fa"), businessId, ...input, createdAt: new Date().toISOString() };
-    this.assets.set(businessId, [...list, item]);
+    store.assets[businessId] = [...list, item];
+    this.saveStore(store);
     return item;
   }
 
   async updateFixedAsset(businessId: string, assetId: string, patch: Partial<FixedAsset>): Promise<FixedAsset> {
-    const list = this.assets.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.assets[businessId] ?? [];
     const idx = list.findIndex((a) => a.id === assetId);
     if (idx < 0) throw new Error("Asset not found.");
     list[idx] = { ...list[idx], ...patch };
+    store.assets[businessId] = list;
+    this.saveStore(store);
     return list[idx];
   }
 
   async listRecurringJournals(businessId: string): Promise<RecurringJournal[]> {
-    return [...(this.recurring.get(businessId) ?? [])];
+    const store = this.loadStore();
+    return [...(store.recurring[businessId] ?? [])];
   }
 
   async createRecurringJournal(businessId: string, input: Omit<RecurringJournal, "id" | "businessId" | "createdAt">): Promise<RecurringJournal> {
-    const list = this.recurring.get(businessId) ?? [];
+    const store = this.loadStore();
+    const list = store.recurring[businessId] ?? [];
     const item: RecurringJournal = { id: uid("rj"), businessId, ...input, createdAt: new Date().toISOString() };
-    this.recurring.set(businessId, [...list, item]);
+    store.recurring[businessId] = [...list, item];
+    this.saveStore(store);
     return item;
   }
 }

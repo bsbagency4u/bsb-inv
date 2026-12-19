@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   autoAllocateBills,
   buildInitialBillLines,
@@ -272,5 +272,53 @@ describe("Bill-wise & Party-wise Allocation Engine", () => {
 
     const tb = await accounting.trialBalance(bizId, "2026-04-01", "2027-03-31");
     expect(tb.isBalanced).toBe(true);
+  });
+
+  it("supports advance receipt without invoice and future invoice adjustment", async () => {
+    const { repos, transactions } = makeStack();
+    const bizId = "demo-business";
+    const cust = await repos.parties.createCustomer(bizId, "u1", { name: "Advance Clinic" });
+
+    // 1. Advance receipt ₹5,000 without invoice
+    const adv = await transactions.createPayment(bizId, "u1", {
+      direction: "in",
+      partyType: "customer",
+      partyId: cust.id,
+      amount: 5000,
+      mode: "upi",
+      paymentDate: "2026-12-18",
+      allocations: [],
+    });
+    expect(adv.allocations).toHaveLength(0);
+
+    // 2. Create future invoice ₹3,000
+    const inv = await repos.transactions.createSalesInvoice(
+      bizId,
+      "u1",
+      {
+        invoiceNo: "INV-ADV-01",
+        customerId: cust.id,
+        invoiceDate: "2026-12-19",
+        status: "completed",
+        subtotal: 3000,
+        discount: 0,
+        taxTotal: 0,
+        total: 3000,
+        paidAmount: 0,
+      },
+      []
+    );
+
+    // 3. Apply existing advance against the new invoice
+    const adjusted = await transactions.allocateExistingAdvance(bizId, "u1", adv.id, [
+      { salesInvoiceId: inv.id, amount: 3000 },
+    ]);
+    expect(adjusted.allocations).toHaveLength(1);
+    const updatedInv = await repos.transactions.getSalesInvoice(bizId, inv.id);
+    expect(updatedInv?.status).toBe("paid");
+    expect(updatedInv?.paidAmount).toBe(3000);
+
+    const remainingAdv = computePartyUnallocatedAdvance(cust.id, "customer", [adjusted]);
+    expect(remainingAdv.totalAdvance).toBe(2000);
   });
 });

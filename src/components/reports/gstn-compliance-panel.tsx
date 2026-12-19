@@ -2,11 +2,10 @@
 
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Download, FileJson, FileSpreadsheet, Printer, Upload } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileJson, FileSpreadsheet, Printer, Upload } from "lucide-react";
 import { getClientServices } from "@/services";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Tabs } from "@/components/ui/tabs";
@@ -23,7 +22,7 @@ import { ErrorState } from "@/components/states/error-state";
 import { normalizeError } from "@/lib/errors";
 import { formatCurrency } from "@/lib/utils";
 import { buildGstr1JsonPayload, type ImsStatus, type Recon2bSummary } from "@/lib/gstn-compliance";
-import { downloadCsv, downloadExcel, printReport } from "@/reports/export";
+import { downloadExcel, printReport } from "@/reports/export";
 import type { ReportPeriod } from "@/types/domain";
 
 export function GstnCompliancePanel({

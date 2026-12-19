@@ -617,6 +617,36 @@ export default function VouchersPage() {
           {/* Party Payment / Receipt Submit Bar */}
           {showPartyPaymentFlow ? (
             <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+              {partyAdvance.unallocatedPayments.length > 0 && partyPendingBills.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={async () => {
+                    if (!business || !user) return;
+                    const firstAdv = partyAdvance.unallocatedPayments[0];
+                    const allocs = toAllocationRequests(activeBillLines, activePartyKind);
+                    if (allocs.length === 0) {
+                      toastError("Select Bills", "Allocate an amount in the table above to apply your existing advance.");
+                      return;
+                    }
+                    try {
+                      await getClientServices().transactions.allocateExistingAdvance(
+                        business.id,
+                        user.id,
+                        firstAdv.payment.id,
+                        allocs
+                      );
+                      toastSuccess(`Applied advance (${formatCurrency(firstAdv.unallocated, currency)}) to selected bills.`);
+                      setBillLinesOverride(null);
+                      await Promise.all([entriesQuery.refetch(), partyDataQuery.refetch()]);
+                    } catch (err) {
+                      toastError("Advance adjustment error", normalizeError(err).userMessage);
+                    }
+                  }}
+                >
+                  Apply Existing Advance ({formatCurrency(partyAdvance.totalAdvance, currency)})
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 onClick={handleSavePartyPaymentOrReceipt}

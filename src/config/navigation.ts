@@ -27,12 +27,7 @@ import {
   ShieldCheck,
   ClipboardList,
   ClipboardPlus,
-  ClockAlert,
-  Pill,
   SlidersHorizontal,
-  Sparkles,
-  Stethoscope,
-  Trophy,
 } from "lucide-react";
 
 export interface NavItem {

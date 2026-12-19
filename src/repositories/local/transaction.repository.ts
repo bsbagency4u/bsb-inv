@@ -494,6 +494,34 @@ export class LocalTransactionRepository implements TransactionRepository {
     return payment;
   }
 
+  async addPaymentAllocations(
+    businessId: string,
+    paymentId: string,
+    allocations: Array<{ salesInvoiceId?: string | null; purchaseInvoiceId?: string | null; amount: number }>
+  ): Promise<Payment> {
+    const all = this.readPayments();
+    const idx = all.findIndex((p) => p.businessId === businessId && p.id === paymentId);
+    if (idx === -1) throw new Error("Payment not found.");
+    const now = new Date().toISOString();
+    const nextAllocs: PaymentAllocation[] = [
+      ...(all[idx].allocations ?? []),
+      ...allocations
+        .filter((a) => a.amount > 0)
+        .map((a) => ({
+          id: `alloc-${crypto.randomUUID()}`,
+          businessId,
+          paymentId,
+          salesInvoiceId: a.salesInvoiceId ?? null,
+          purchaseInvoiceId: a.purchaseInvoiceId ?? null,
+          amount: a.amount,
+          createdAt: now,
+        })),
+    ];
+    all[idx] = { ...all[idx], allocations: nextAllocs };
+    this.savePayments(all);
+    return all[idx];
+  }
+
   async cancelPayment(businessId: string, userId: string, paymentId: string): Promise<Payment> {
     const all = this.readPayments();
     const index = all.findIndex((p) => p.businessId === businessId && p.id === paymentId);

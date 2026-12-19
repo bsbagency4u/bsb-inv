@@ -2171,6 +2171,64 @@ export class TransactionService {
     return payment;
   }
 
+  /** Adjusts an existing unallocated advance/on-account payment against newly selected invoices. */
+  async allocateExistingAdvance(
+    businessId: string,
+    userId: string,
+    paymentId: string,
+    allocations: InvoiceAllocationInput[]
+  ): Promise<Payment> {
+    const existing = await this.repos.transactions.getPayment(businessId, paymentId);
+    if (!existing) throw AppError.notFound("Advance payment not found.");
+    if (existing.status === "cancelled") throw AppError.validation("Cancelled payment cannot be allocated.");
+    const used = (existing.allocations ?? []).reduce((s, a) => s + a.amount, 0);
+    const availableAdvance = Math.max(0, existing.amount - used);
+    const validAllocs = allocations.filter((a) => a.amount > 0);
+    const allocTotal = validAllocs.reduce((s, a) => s + a.amount, 0);
+    if (allocTotal <= 0) throw AppError.validation("Enter a positive adjustment amount.");
+    if (allocTotal > availableAdvance + 0.01) {
+      throw AppError.validation(`Adjustment (${allocTotal}) exceeds available advance (${availableAdvance}).`);
+    }
+
+    const { salesIds, purchaseIds } = this.invoiceIdsFromAllocations(validAllocs);
+    const payments = await this.repos.transactions.listPayments(businessId);
+    const salesReturns = salesIds.length > 0 ? await this.repos.transactions.listSalesReturns(businessId) : [];
+    const purchaseReturns = purchaseIds.length > 0 ? await this.repos.transactions.listPurchaseReturns(businessId) : [];
+    const remainingByInvoice = new Map<string, number>();
+
+    for (const id of salesIds) {
+      const sale = await this.repos.transactions.getSalesInvoice(businessId, id);
+      if (!sale) throw AppError.notFound("Sales invoice not found.");
+      remainingByInvoice.set(id, settleSalesInvoice(sale, payments, salesReturns).balance);
+    }
+    for (const id of purchaseIds) {
+      const bill = await this.repos.transactions.getPurchaseInvoice(businessId, id);
+      if (!bill) throw AppError.notFound("Purchase bill not found.");
+      remainingByInvoice.set(id, settlePurchaseInvoice(bill, payments, purchaseReturns).balance);
+    }
+    try {
+      validateAllocations({ paymentAmount: availableAdvance, allocations: validAllocs, remainingByInvoice });
+    } catch (error) {
+      throw AppError.validation(error instanceof Error ? error.message : "Invalid advance allocation.");
+    }
+
+    if (!this.repos.transactions.addPaymentAllocations) {
+      throw AppError.validation("Payment allocation update is not supported.");
+    }
+    const updated = await this.repos.transactions.addPaymentAllocations(businessId, paymentId, validAllocs);
+    for (const id of salesIds) await this.reconcileSalesPayment(businessId, id);
+    for (const id of purchaseIds) await this.reconcilePurchasePayment(businessId, id);
+    await this.audits.log({
+      businessId,
+      userId,
+      action: "payment.advance_allocated",
+      entityType: "payment",
+      entityId: paymentId,
+      metadata: { allocTotal, count: validAllocs.length },
+    });
+    return updated;
+  }
+
   async cancelPayment(
     businessId: string,
     userId: string,

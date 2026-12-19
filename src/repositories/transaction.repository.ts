@@ -248,6 +248,11 @@ export interface TransactionRepository {
   listPayments(businessId: string): Promise<Payment[]>;
   getPayment(businessId: string, paymentId: string): Promise<Payment | null>;
   createPayment(businessId: string, userId: string, input: PaymentInput): Promise<Payment>;
+  addPaymentAllocations?(
+    businessId: string,
+    paymentId: string,
+    allocations: Array<{ salesInvoiceId?: string | null; purchaseInvoiceId?: string | null; amount: number }>
+  ): Promise<Payment>;
   cancelPayment(businessId: string, userId: string, paymentId: string): Promise<Payment>;
   deletePaymentsForDocument(businessId: string, input: { salesInvoiceId?: string | null; purchaseInvoiceId?: string | null }): Promise<void>;
   cancelPaymentsForDocument(businessId: string, userId: string, input: { salesInvoiceId?: string | null; purchaseInvoiceId?: string | null }): Promise<void>;
@@ -1079,6 +1084,29 @@ export class SupabaseTransactionRepository implements TransactionRepository {
     }
     const allocations = await this.listAllocations(businessId, [data.id]);
     return mapPayment(data, allocations);
+  }
+
+  async addPaymentAllocations(
+    businessId: string,
+    paymentId: string,
+    allocations: Array<{ salesInvoiceId?: string | null; purchaseInvoiceId?: string | null; amount: number }>
+  ): Promise<Payment> {
+    const rows = allocations
+      .filter((a) => a.amount > 0 && (a.salesInvoiceId || a.purchaseInvoiceId))
+      .map((a) => ({
+        business_id: businessId,
+        payment_id: paymentId,
+        sales_invoice_id: a.salesInvoiceId ?? null,
+        purchase_invoice_id: a.purchaseInvoiceId ?? null,
+        amount: a.amount,
+      }));
+    if (rows.length > 0) {
+      const { error } = await this.client.from("payment_allocations").insert(rows);
+      if (error && !isMissingRelationError(error)) throw error;
+    }
+    const updated = await this.getPayment(businessId, paymentId);
+    if (!updated) throw new Error("Payment not found.");
+    return updated;
   }
 
   async cancelPayment(businessId: string, userId: string, paymentId: string): Promise<Payment> {
