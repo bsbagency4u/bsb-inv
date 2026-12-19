@@ -4,6 +4,7 @@ import {
   buildInitialBillLines,
   computePartyUnallocatedAdvance,
   summarizeBillAllocations,
+  syncVoucherAmountWithAllocations,
   updateSingleBillAllocation,
 } from "./bill-allocation";
 import { buildPaymentPostingLines, resolveSystemAccountMap } from "./accounting-engine";
@@ -320,5 +321,102 @@ describe("Bill-wise & Party-wise Allocation Engine", () => {
 
     const remainingAdv = computePartyUnallocatedAdvance(cust.id, "customer", [adjusted]);
     expect(remainingAdv.totalAdvance).toBe(2000);
+  });
+});
+
+describe("syncVoucherAmountWithAllocations", () => {
+  const sampleBills = () =>
+    buildInitialBillLines([
+      {
+        invoiceId: "b1",
+        invoiceNo: "BILL-001",
+        partyId: "s1",
+        partyName: "Test Supplier",
+        invoiceDate: "2026-12-01",
+        dueDate: "2026-12-15",
+        total: 1000,
+        paid: 0,
+        adjustments: 0,
+        balance: 1000,
+        daysOverdue: 0,
+        agingBucket: "0-30",
+      },
+      {
+        invoiceId: "b2",
+        invoiceNo: "BILL-002",
+        partyId: "s1",
+        partyName: "Test Supplier",
+        invoiceDate: "2026-12-05",
+        dueDate: "2026-12-20",
+        total: 500,
+        paid: 0,
+        adjustments: 0,
+        balance: 500,
+        daysOverdue: 0,
+        agingBucket: "0-30",
+      },
+    ]);
+
+  it("auto-fills voucher amount to ₹1,000 when adjustment is ₹1,000 and voucher amount is zero", () => {
+    const bills = updateSingleBillAllocation(sampleBills(), "b1", 1000);
+    const synced = syncVoucherAmountWithAllocations(0, false, bills);
+    expect(synced).toEqual({ nextVoucherAmount: 1000, isAutoSynced: true });
+
+    const summary = summarizeBillAllocations(synced.nextVoucherAmount, bills);
+    expect(summary.isValid).toBe(true);
+    expect(summary.unallocatedAmount).toBe(0);
+    expect(summary.allocatedAmount).toBe(1000);
+  });
+
+  it("validates ₹1,000 voucher amount with ₹1,000 allocation", () => {
+    const bills = updateSingleBillAllocation(sampleBills(), "b1", 1000);
+    const synced = syncVoucherAmountWithAllocations(1000, false, bills);
+    expect(synced).toEqual({ nextVoucherAmount: 1000, isAutoSynced: false });
+
+    const summary = summarizeBillAllocations(synced.nextVoucherAmount, bills);
+    expect(summary.isValid).toBe(true);
+    expect(summary.unallocatedAmount).toBe(0);
+  });
+
+  it("shows ₹1,000 unallocated when voucher amount is ₹2,000 and allocation is ₹1,000", () => {
+    const bills = updateSingleBillAllocation(sampleBills(), "b1", 1000);
+    const synced = syncVoucherAmountWithAllocations(2000, false, bills);
+    expect(synced).toEqual({ nextVoucherAmount: 2000, isAutoSynced: false });
+
+    const summary = summarizeBillAllocations(synced.nextVoucherAmount, bills);
+    expect(summary.isValid).toBe(true);
+    expect(summary.unallocatedAmount).toBe(1000);
+  });
+
+  it("blocks posting when voucher amount is ₹500 and allocation is ₹1,000", () => {
+    const bills = updateSingleBillAllocation(sampleBills(), "b1", 1000);
+    const synced = syncVoucherAmountWithAllocations(500, false, bills);
+    expect(synced).toEqual({ nextVoucherAmount: 500, isAutoSynced: false });
+
+    const summary = summarizeBillAllocations(synced.nextVoucherAmount, bills);
+    expect(summary.isValid).toBe(false);
+    expect(summary.errors[0]).toContain("exceeds voucher amount");
+  });
+
+  it("auto-fills ₹1,500 across multiple bills when voucher amount starts at zero", () => {
+    let bills = updateSingleBillAllocation(sampleBills(), "b1", 1000);
+    const first = syncVoucherAmountWithAllocations(0, false, bills);
+    expect(first).toEqual({ nextVoucherAmount: 1000, isAutoSynced: true });
+
+    bills = updateSingleBillAllocation(bills, "b2", 500);
+    const second = syncVoucherAmountWithAllocations(first.nextVoucherAmount, first.isAutoSynced, bills);
+    expect(second).toEqual({ nextVoucherAmount: 1500, isAutoSynced: true });
+  });
+
+  it("clears auto-filled amount when all allocations are cleared, but preserves manual amount", () => {
+    const cleared = sampleBills();
+    expect(syncVoucherAmountWithAllocations(1500, true, cleared)).toEqual({
+      nextVoucherAmount: 0,
+      isAutoSynced: false,
+    });
+    expect(syncVoucherAmountWithAllocations(2000, false, cleared)).toEqual({
+      nextVoucherAmount: 2000,
+      isAutoSynced: false,
+    });
   });
 });

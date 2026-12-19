@@ -34,6 +34,41 @@ export interface AllocationSummary {
   errors: string[];
 }
 
+export interface VoucherAmountSyncResult {
+  nextVoucherAmount: number;
+  isAutoSynced: boolean;
+}
+
+/**
+ * Computes the next voucher amount when bill allocations change:
+ * - If the current amount is 0 (empty) or was previously auto-synced, mirror the total allocated amount.
+ * - If the user manually entered a voucher amount, preserve it untouched so validation/unallocated UX applies.
+ * - If all allocations are cleared and the amount was auto-synced, reset voucher amount to 0.
+ */
+export function syncVoucherAmountWithAllocations(
+  currentVoucherAmount: number,
+  isCurrentlyAutoSynced: boolean,
+  nextBills: BillAllocationLine[]
+): VoucherAmountSyncResult {
+  const nextAllocatedPaise = nextBills.reduce(
+    (sum, b) => sum + Math.max(0, toPaise(b.adjustmentAmount)),
+    0
+  );
+  const currentPaise = Math.max(0, toPaise(currentVoucherAmount));
+
+  if (currentPaise === 0 || isCurrentlyAutoSynced) {
+    return {
+      nextVoucherAmount: fromPaise(nextAllocatedPaise),
+      isAutoSynced: nextAllocatedPaise > 0,
+    };
+  }
+
+  return {
+    nextVoucherAmount: fromPaise(currentPaise),
+    isAutoSynced: false,
+  };
+}
+
 export function buildInitialBillLines(rows: OutstandingRow[]): BillAllocationLine[] {
   return rows.map((row) => ({
     invoiceId: row.invoiceId,

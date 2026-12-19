@@ -30,6 +30,7 @@ import {
   buildInitialBillLines,
   computePartyUnallocatedAdvance,
   summarizeBillAllocations,
+  syncVoucherAmountWithAllocations,
   toAllocationRequests,
   type BillAllocationLine,
 } from "@/lib/bill-allocation";
@@ -72,6 +73,8 @@ export default function VouchersPage() {
   const [cashOrBankAccountId, setCashOrBankAccountId] = React.useState<string>("");
   const [paymentMode, setPaymentMode] = React.useState<string>("cash");
   const [voucherAmount, setVoucherAmount] = React.useState<string>("");
+  const [voucherAmountAutoSynced, setVoucherAmountAutoSynced] = React.useState(false);
+  const [advanceAccepted, setAdvanceAccepted] = React.useState(false);
   const [billLinesOverride, setBillLinesOverride] = React.useState<BillAllocationLine[] | null>(null);
   const [otherPayeeName, setOtherPayeeName] = React.useState("");
   const [linkedRefDocId, setLinkedRefDocId] = React.useState<string>("");
@@ -238,9 +241,34 @@ export default function VouchersPage() {
     setSelectedPartyId(null);
     setBillLinesOverride(null);
     setVoucherAmount("");
+    setVoucherAmountAutoSynced(false);
+    setAdvanceAccepted(false);
     setLinkedRefDocId("");
     if (nextType === "payment") setPayeeType("supplier");
     if (nextType === "receipt") setPayeeType("customer");
+  };
+
+  const handleBillLinesChange = (nextBills: BillAllocationLine[]) => {
+    setBillLinesOverride(nextBills);
+    const synced = syncVoucherAmountWithAllocations(
+      parsedVoucherAmount,
+      voucherAmountAutoSynced,
+      nextBills
+    );
+    setVoucherAmountAutoSynced(synced.isAutoSynced);
+    if (synced.nextVoucherAmount !== parsedVoucherAmount) {
+      setVoucherAmount(synced.nextVoucherAmount > 0 ? String(synced.nextVoucherAmount) : "");
+      setAdvanceAccepted(false);
+    } else if (nextBills.every((b) => b.adjustmentAmount === 0) && voucherAmountAutoSynced) {
+      setVoucherAmount("");
+      setAdvanceAccepted(false);
+    }
+  };
+
+  const handleVoucherAmountChange = (raw: string) => {
+    setVoucherAmount(raw);
+    setVoucherAmountAutoSynced(false);
+    setAdvanceAccepted(false);
   };
 
   const applyTemplate = (kind: "supplier_payment" | "customer_receipt" | "shop_expense" | "contra_deposit") => {
@@ -291,6 +319,13 @@ export default function VouchersPage() {
       toastError("Invalid Allocation", allocationSummary.errors[0] ?? "Check bill allocations.");
       return;
     }
+    if (allocationSummary.unallocatedAmount > 0 && !advanceAccepted) {
+      toastError(
+        "Confirm Advance / On-Account",
+        "Please confirm treating the unallocated amount as Advance / On-Account before posting."
+      );
+      return;
+    }
 
     const direction = voucherType === "receipt" ? "in" : "out";
     const allocations = toAllocationRequests(activeBillLines, activePartyKind);
@@ -313,6 +348,8 @@ export default function VouchersPage() {
         `${direction === "in" ? "Receipt" : "Payment"} ${payment.documentNo ?? ""} posted & ${allocations.length} bill(s) adjusted.`
       );
       setVoucherAmount("");
+      setVoucherAmountAutoSynced(false);
+      setAdvanceAccepted(false);
       setReferenceNo("");
       setNarration("");
       setBillLinesOverride(null);
@@ -509,6 +546,8 @@ export default function VouchersPage() {
                     onValueChange={(val) => {
                       setSelectedPartyId(val);
                       setBillLinesOverride(null);
+                      setVoucherAmountAutoSynced(false);
+                      setAdvanceAccepted(false);
                     }}
                     placeholder={`Search ${activePartyKind}…`}
                     emptyText={`No ${activePartyKind}s found.`}
@@ -558,10 +597,13 @@ export default function VouchersPage() {
                       step="0.01"
                       min="0"
                       value={voucherAmount}
-                      onChange={(e) => setVoucherAmount(e.target.value)}
+                      onChange={(e) => handleVoucherAmountChange(e.target.value)}
                       placeholder="0.00"
                       className="font-semibold tabular-nums"
                     />
+                    {voucherAmountAutoSynced && parsedVoucherAmount > 0 ? (
+                      <p className="mt-1 text-[11px] text-primary">Auto-filled from bill adjustment</p>
+                    ) : null}
                   </Field>
                 </>
               ) : null}
@@ -607,10 +649,13 @@ export default function VouchersPage() {
             <BillAllocationTable
               voucherAmount={parsedVoucherAmount}
               bills={activeBillLines}
-              onChange={setBillLinesOverride}
+              onChange={handleBillLinesChange}
               currency={currency}
               advanceBalance={partyAdvance.totalAdvance}
               partyLabel={activePartyKind === "supplier" ? "Supplier" : "Customer"}
+              isAmountAutoSynced={voucherAmountAutoSynced}
+              advanceAccepted={advanceAccepted}
+              onAdvanceAcceptedChange={setAdvanceAccepted}
             />
           ) : null}
 
@@ -650,7 +695,12 @@ export default function VouchersPage() {
               <Button
                 type="button"
                 onClick={handleSavePartyPaymentOrReceipt}
-                disabled={!selectedPartyId || parsedVoucherAmount <= 0 || !allocationSummary.isValid}
+                disabled={
+                  !selectedPartyId ||
+                  parsedVoucherAmount <= 0 ||
+                  !allocationSummary.isValid ||
+                  (allocationSummary.unallocatedAmount > 0 && !advanceAccepted)
+                }
               >
                 Post {voucherType === "receipt" ? "Receipt" : "Payment"} & Reconcile Bills
               </Button>

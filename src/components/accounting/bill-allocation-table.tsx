@@ -29,6 +29,9 @@ export function BillAllocationTable({
   currency,
   advanceBalance = 0,
   partyLabel = "Party",
+  isAmountAutoSynced = false,
+  advanceAccepted = false,
+  onAdvanceAcceptedChange,
 }: {
   voucherAmount: number;
   bills: BillAllocationLine[];
@@ -36,6 +39,9 @@ export function BillAllocationTable({
   currency: string;
   advanceBalance?: number;
   partyLabel?: string;
+  isAmountAutoSynced?: boolean;
+  advanceAccepted?: boolean;
+  onAdvanceAcceptedChange?: (accepted: boolean) => void;
 }) {
   const [mode, setMode] = React.useState<"bill_wise" | "party_wise">("bill_wise");
   const summary = React.useMemo(
@@ -63,11 +69,16 @@ export function BillAllocationTable({
       onChange(updateSingleBillAllocation(bills, bill.invoiceId, 0));
       return;
     }
-    const maxAllowed = Math.max(0, Math.min(bill.outstandingAmount, summary.remainingToAllocate));
+    const maxAllowed =
+      voucherAmount <= 0 || isAmountAutoSynced
+        ? bill.outstandingAmount
+        : Math.max(0, Math.min(bill.outstandingAmount, summary.remainingToAllocate));
     onChange(updateSingleBillAllocation(bills, bill.invoiceId, maxAllowed));
   };
 
   const totalOutstanding = bills.reduce((s, b) => s + b.outstandingAmount, 0);
+  const remainingOutstanding = Math.max(0, Math.round((totalOutstanding - summary.allocatedAmount) * 100) / 100);
+  const needsAdvanceConfirmation = summary.isValid && summary.unallocatedAmount > 0 && voucherAmount > 0;
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-surface p-4">
@@ -112,13 +123,18 @@ export function BillAllocationTable({
       </div>
 
       {/* Allocation Summary Bar */}
-      <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 rounded-md border border-border bg-muted/30 p-3 text-xs sm:grid-cols-6">
         <div>
           <span className="text-muted-foreground">Voucher Amount</span>
-          <div className="font-semibold tabular-nums">{formatCurrency(summary.voucherAmount, currency)}</div>
+          <div className="font-semibold tabular-nums">
+            {formatCurrency(summary.voucherAmount, currency)}
+            {isAmountAutoSynced && summary.voucherAmount > 0 ? (
+              <span className="ml-1 text-[10px] font-normal text-primary">(auto)</span>
+            ) : null}
+          </div>
         </div>
         <div>
-          <span className="text-muted-foreground">Allocated</span>
+          <span className="text-muted-foreground">Allocated Amount</span>
           <div className="font-semibold tabular-nums text-primary">{formatCurrency(summary.allocatedAmount, currency)}</div>
         </div>
         <div>
@@ -126,17 +142,34 @@ export function BillAllocationTable({
           <div className="font-semibold tabular-nums">{formatCurrency(summary.unallocatedAmount, currency)}</div>
         </div>
         <div>
-          <span className="text-muted-foreground">Prior Advance Bal.</span>
+          <span className="text-muted-foreground">Previous Advance Bal.</span>
           <div className="font-semibold tabular-nums">{formatCurrency(advanceBalance, currency)}</div>
+        </div>
+        <div>
+          <span className="text-muted-foreground">Remaining Outstanding</span>
+          <div className="font-semibold tabular-nums text-amber-600 dark:text-amber-400">
+            {formatCurrency(remainingOutstanding, currency)}
+          </div>
         </div>
         <div>
           <span className="text-muted-foreground">Status</span>
           <div className="mt-0.5">
             {summary.isValid ? (
-              <Badge variant="success" className="gap-1">
-                <CheckCircle2 className="size-3" />
-                {summary.unallocatedAmount > 0 && bills.length > 0 ? "Partial + Advance" : bills.length === 0 ? "Advance / On-Account" : "Valid"}
-              </Badge>
+              needsAdvanceConfirmation && !advanceAccepted ? (
+                <Badge variant="warning" className="gap-1">
+                  <AlertTriangle className="size-3" />
+                  Confirm Advance
+                </Badge>
+              ) : (
+                <Badge variant="success" className="gap-1">
+                  <CheckCircle2 className="size-3" />
+                  {summary.unallocatedAmount > 0 && bills.length > 0
+                    ? "Partial + Advance"
+                    : bills.length === 0
+                      ? "Advance / On-Account"
+                      : "Valid"}
+                </Badge>
+              )
             ) : (
               <Badge variant="destructive" className="gap-1">
                 <AlertTriangle className="size-3" />
@@ -146,6 +179,21 @@ export function BillAllocationTable({
           </div>
         </div>
       </div>
+
+      {needsAdvanceConfirmation && onAdvanceAcceptedChange ? (
+        <label className="flex cursor-pointer items-start gap-2 rounded-md border border-amber-300 bg-amber-50/70 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          <input
+            type="checkbox"
+            checked={advanceAccepted}
+            onChange={(e) => onAdvanceAcceptedChange(e.target.checked)}
+            className="mt-0.5"
+          />
+          <span>
+            <strong>{formatCurrency(summary.unallocatedAmount, currency)}</strong> is unallocated against any bill.
+            I confirm recording this amount as <strong>Advance / On-Account</strong> for {partyLabel}.
+          </span>
+        </label>
+      ) : null}
 
       {summary.errors.length > 0 ? (
         <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
