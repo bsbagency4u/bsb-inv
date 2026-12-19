@@ -1,8 +1,9 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Check, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { Check, HelpCircle, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { useSession } from "@/components/providers/session-provider";
 import { getClientServices } from "@/services";
 import { PageHeader } from "@/components/layout/page-header";
@@ -54,6 +55,43 @@ export default function VouchersPage() {
   const balanced = totalDr > 0 && Math.abs(totalDr - totalCr) < 0.01;
   const currency = business?.currency ?? "INR";
 
+  const applyTemplate = (kind: "supplier_payment" | "customer_receipt" | "shop_expense" | "contra_deposit") => {
+    const accs = accountsQuery.data ?? [];
+    const byRole = (role: string, fallbackCode?: string) =>
+      accs.find((a) => a.systemRole === role || (fallbackCode && a.code === fallbackCode))?.id || accs[0]?.id || "";
+    const amt = totalDr > 0 ? String(totalDr) : "1000";
+
+    if (kind === "supplier_payment") {
+      setVoucherType("payment");
+      setNarration("Payment to supplier against bill");
+      setLines([
+        { accountId: byRole("accounts_payable", "2100"), debit: amt, credit: "0", description: "Supplier Bill Payment" },
+        { accountId: byRole("cash_in_hand", "1110"), debit: "0", credit: amt, description: "Paid via Cash / Bank" },
+      ]);
+    } else if (kind === "customer_receipt") {
+      setVoucherType("receipt");
+      setNarration("Payment received from customer");
+      setLines([
+        { accountId: byRole("cash_in_hand", "1110"), debit: amt, credit: "0", description: "Received in Cash / Bank" },
+        { accountId: byRole("accounts_receivable", "1200"), debit: "0", credit: amt, description: "Customer Invoice Settled" },
+      ]);
+    } else if (kind === "shop_expense") {
+      setVoucherType("expense");
+      setNarration("Shop expense paid");
+      setLines([
+        { accountId: byRole("rent", "5200"), debit: amt, credit: "0", description: "Expense (Rent / Bill / Salary)" },
+        { accountId: byRole("cash_in_hand", "1110"), debit: "0", credit: amt, description: "Paid from Cash" },
+      ]);
+    } else {
+      setVoucherType("contra");
+      setNarration("Cash deposited into Bank");
+      setLines([
+        { accountId: byRole("bank_default", "1120"), debit: amt, credit: "0", description: "Deposited to Bank" },
+        { accountId: byRole("cash_in_hand", "1110"), debit: "0", credit: amt, description: "Cash out" },
+      ]);
+    }
+  };
+
   const submitVoucher = async (status: "draft" | "pending_approval" | "posted") => {
     if (!business || !user) return;
     try {
@@ -87,6 +125,41 @@ export default function VouchersPage() {
       />
 
       <div className="space-y-6 p-6">
+        {/* Beginner-friendly 1-Click Templates & Plain-Language Guide */}
+        <div className="space-y-3 rounded-lg border border-blue-200 bg-blue-50/50 p-4 dark:border-blue-900/50 dark:bg-blue-950/20">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+              <HelpCircle className="size-4 text-primary" />
+              Easy Voucher Guide & 1-Click Templates (No Accounting Knowledge Needed)
+            </div>
+            <Link href="/payments" className="text-xs font-medium text-primary hover:underline">
+              Want to mark an unpaid Bill as Paid? Use People → Payments →
+            </Link>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => applyTemplate("supplier_payment")}>
+              1. Supplier Payment (Bill Pay)
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => applyTemplate("customer_receipt")}>
+              2. Customer Receipt (Paisa Aaya)
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => applyTemplate("shop_expense")}>
+              3. Shop Expense (Rent / Bijli / Salary)
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => applyTemplate("contra_deposit")}>
+              4. Cash → Bank Deposit (Contra)
+            </Button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+            <div>
+              <strong>Simple Rule:</strong> <strong>Debit</strong> = जहाँ पैसा आया / खर्च हुआ / Supplier का बकाया घटा।
+            </div>
+            <div>
+              <strong>Credit</strong> = जहाँ से पैसा गया (Cash/Bank) / कमाई हुई। दोनों का Total बराबर होना चाहिए।
+            </div>
+          </div>
+        </div>
+
         <div className="space-y-4 rounded-lg border border-border bg-surface p-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <Field label="Voucher Type" htmlFor="v-type">
@@ -117,6 +190,13 @@ export default function VouchersPage() {
           </div>
 
           <div className="space-y-2">
+            <div className="hidden grid-cols-12 gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground sm:grid">
+              <div className="col-span-5">Account (खाता चुनें)</div>
+              <div className="col-span-2">Debit (₹)</div>
+              <div className="col-span-2">Credit (₹)</div>
+              <div className="col-span-2">Note / Bill No.</div>
+              <div className="col-span-1" />
+            </div>
             {lines.map((line, idx) => (
               <div key={idx} className="grid grid-cols-1 gap-2 sm:grid-cols-12">
                 <div className="sm:col-span-5">
