@@ -8,6 +8,7 @@ import type { TransactionRepository } from "./transaction.repository";
 import type { NotificationRepository } from "./notification.repository";
 import type { TeamRepository } from "./team.repository";
 import type { ComplianceRepository } from "./compliance.repository";
+import type { AccountingRepository } from "./accounting.repository";
 
 export interface Repositories {
   businesses: BusinessRepository;
@@ -21,6 +22,7 @@ export interface Repositories {
   team: TeamRepository;
   /** Optional so product/inventory/transaction test stubs stay valid. */
   compliance?: ComplianceRepository;
+  accounting?: AccountingRepository;
 }
 
 export type {
@@ -34,6 +36,7 @@ export type {
   NotificationRepository,
   TeamRepository,
   ComplianceRepository,
+  AccountingRepository,
 };
 export type { BusinessProfile } from "@/types/domain";
 export type { AuditLogInput } from "./audit.repository";

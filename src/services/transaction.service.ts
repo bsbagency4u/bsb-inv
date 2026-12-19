@@ -60,6 +60,7 @@ import type { AuditService } from "./audit.service";
 import type { NotificationService } from "./notification.service";
 import { AuthorizationService } from "./authorization.service";
 import { GstComplianceService } from "./compliance.service";
+import type { AccountingService } from "./accounting.service";
 import { parseTaxDefaults, TAX_KEY } from "./business.service";
 import type { TaxDefaults } from "@/types/domain";
 import {
@@ -286,17 +287,20 @@ export class TransactionService {
   private auth: AuthorizationService;
   private documents: DocumentControlService;
   private compliance: GstComplianceService;
+  private accounting?: AccountingService;
 
   constructor(
     private repos: Repositories,
     private audits: AuditService,
     private notifications: NotificationService,
-    auth?: AuthorizationService
+    auth?: AuthorizationService,
+    accounting?: AccountingService
   ) {
     this.auth = auth ?? new AuthorizationService(repos);
     this.inventory = new InventoryService(repos, audits, notifications, this.auth);
     this.documents = new DocumentControlService(repos, this.auth);
     this.compliance = new GstComplianceService(repos, audits, this.auth);
+    this.accounting = accounting;
   }
 
   private async taxComputeOptions(
@@ -998,6 +1002,7 @@ export class TransactionService {
       guard
     );
     if (!asDraft) {
+      await this.accounting?.postSalesInvoice(businessId, userId, invoice).catch(() => null);
       await this.notifications.create(businessId, {
         title: `Invoice ${invoiceNo} created`,
         description: `Total ${totals.total.toFixed(2)}.`,
@@ -1523,6 +1528,9 @@ export class TransactionService {
       { billNo, total: totals.total, draft: asDraft },
       guard
     );
+    if (!asDraft) {
+      await this.accounting?.postPurchaseInvoice(businessId, userId, invoice).catch(() => null);
+    }
     return invoice;
   }
 
@@ -1672,6 +1680,9 @@ export class TransactionService {
       { billNo: invoice.billNo, total: invoice.total },
       guard
     );
+    if (!asDraft) {
+      await this.accounting?.postPurchaseInvoice(businessId, userId, invoice).catch(() => null);
+    }
     return invoice;
   }
 
@@ -1845,6 +1856,16 @@ export class TransactionService {
       { returnNo, total },
       guard
     );
+    await this.accounting
+      ?.postPurchaseReturn(
+        businessId,
+        userId,
+        result,
+        input.purchaseInvoiceId
+          ? await this.repos.transactions.getPurchaseInvoice(businessId, input.purchaseInvoiceId)
+          : null
+      )
+      .catch(() => null);
     return result;
   }
 
@@ -1990,6 +2011,16 @@ export class TransactionService {
       { returnNo, total },
       guard
     );
+    await this.accounting
+      ?.postSalesReturn(
+        businessId,
+        userId,
+        result,
+        input.salesInvoiceId
+          ? await this.repos.transactions.getSalesInvoice(businessId, input.salesInvoiceId)
+          : null
+      )
+      .catch(() => null);
     return result;
   }
 
@@ -2131,6 +2162,7 @@ export class TransactionService {
       { amount: input.amount, mode: input.mode, documentNo, allocated: allocations.length },
       guard
     );
+    await this.accounting?.postPayment(businessId, userId, payment).catch(() => null);
     return payment;
   }
 

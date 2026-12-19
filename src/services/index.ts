@@ -18,6 +18,7 @@ import { GstEngine } from "./gst.service";
 import { GstComplianceService } from "./compliance.service";
 import { TeamService } from "./team.service";
 import { AuthorizationService } from "./authorization.service";
+import { AccountingService } from "./accounting.service";
 
 export interface Services {
   repos: Repositories;
@@ -39,6 +40,7 @@ export interface Services {
   compliance: GstComplianceService;
   team: TeamService;
   authorization: AuthorizationService;
+  accounting: AccountingService;
 }
 
 function buildServices(repos: Repositories): Services {
@@ -50,7 +52,8 @@ function buildServices(repos: Repositories): Services {
   const products = new ProductService(repos, audits, notifications, authorization);
   const inventory = new InventoryService(repos, audits, notifications, authorization);
   const parties = new PartyService(repos, audits, authorization);
-  const transactions = new TransactionService(repos, audits, notifications, authorization);
+  const accounting = new AccountingService(repos, audits, authorization);
+  const transactions = new TransactionService(repos, audits, notifications, authorization, accounting);
   const ledger = new LedgerService(repos, authorization);
   return {
     repos,
@@ -72,6 +75,7 @@ function buildServices(repos: Repositories): Services {
     compliance: new GstComplianceService(repos, audits, authorization),
     team: new TeamService(repos, audits),
     authorization,
+    accounting,
   };
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Boxes, FileText, Landmark, LayoutGrid, Wallet } from "lucide-react";
 import { EnterpriseReportsHub } from "@/components/reports/enterprise-reports-hub";
@@ -32,9 +33,28 @@ import { defaultPeriod } from "@/reports/stock-math";
 import { agingTotals, roundMoney } from "@/lib/party-ledger";
 import type { ReportPeriod } from "@/types/domain";
 
+const VALID_TABS = new Set(["centre", "stock", "finance", "sales", "gst", "receivables", "payables"]);
+
 export default function ReportsPage() {
+  return (
+    <React.Suspense fallback={<LoadingState label="Loading reports…" />}>
+      <ReportsPageInner />
+    </React.Suspense>
+  );
+}
+
+function ReportsPageInner() {
   const { business, user } = useSession();
-  const [tab, setTab] = React.useState("centre");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlTab = searchParams.get("tab");
+  const tab = urlTab && VALID_TABS.has(urlTab) ? urlTab : "centre";
+  const setTab = React.useCallback(
+    (next: string) => {
+      router.replace(next === "centre" ? "/reports" : `/reports?tab=${next}`, { scroll: false });
+    },
+    [router]
+  );
   const [period, setPeriod] = React.useState<ReportPeriod>(defaultPeriod);
 
   const outstandingKind = tab === "payables" ? "payables" : "receivables";

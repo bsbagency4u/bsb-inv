@@ -22,6 +22,8 @@ import { LocalNotificationRepository } from "./local/notification.repository";
 import { LocalTeamRepository } from "./local/team.repository";
 import { SupabaseComplianceRepository } from "./compliance.repository";
 import { LocalComplianceRepository } from "./local/compliance.repository";
+import { SupabaseAccountingRepository } from "./accounting.repository";
+import { LocalAccountingRepository } from "./local/accounting.repository";
 import type { Repositories } from "./types";
 
 let cached: Repositories | null = null;
@@ -37,6 +39,7 @@ const buildLocal = (): Repositories => ({
   notifications: new LocalNotificationRepository(),
   team: new LocalTeamRepository(),
   compliance: new LocalComplianceRepository(),
+  accounting: new LocalAccountingRepository(),
 });
 
 /**
@@ -73,6 +76,7 @@ export function getClientRepositories(): Repositories {
     notifications: new SupabaseNotificationRepository(client),
     team: new SupabaseTeamRepository(client),
     compliance: new SupabaseComplianceRepository(client),
+    accounting: new SupabaseAccountingRepository(client),
   };
   return cached;
 }
