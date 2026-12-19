@@ -380,34 +380,71 @@ export function buildPaymentPostingLines(
   if (!moneyAccountId) return [];
 
   const amt = round2(payment.amount);
+  const allocSum = round2((payment.allocations ?? []).reduce((s, a) => s + a.amount, 0));
+  const legacyAlloc =
+    (payment.allocations?.length ?? 0) === 0 && (payment.salesInvoiceId || payment.purchaseInvoiceId)
+      ? amt
+      : 0;
+  const allocated = options.isAdvance ? 0 : Math.min(amt, Math.max(allocSum, legacyAlloc));
+  const unallocated = round2(Math.max(0, amt - allocated));
+
   if (payment.direction === "in") {
-    const creditAcc = options.isAdvance ? (custAdv ?? ar) : ar;
-    if (!creditAcc) return [];
-    return [
+    if (!ar && !custAdv) return [];
+    const lines: DraftJournalLineInput[] = [
       { accountId: moneyAccountId, debit: amt, credit: 0, description: `Receipt (${payment.mode})` },
-      {
-        accountId: creditAcc.id,
+    ];
+    if (allocated > 0 && ar) {
+      lines.push({
+        accountId: ar.id,
         debit: 0,
-        credit: amt,
+        credit: allocated,
         partyType: "customer",
         partyId: payment.partyId,
-        description: payment.documentNo ?? "Customer Receipt",
-      },
-    ];
+        description: `${payment.documentNo ?? "Receipt"} — Invoice Settlement`,
+      });
+    }
+    if (unallocated > 0) {
+      const advAcc = custAdv ?? ar;
+      if (advAcc) {
+        lines.push({
+          accountId: advAcc.id,
+          debit: 0,
+          credit: unallocated,
+          partyType: "customer",
+          partyId: payment.partyId,
+          description: `${payment.documentNo ?? "Receipt"} — Advance / On-Account`,
+        });
+      }
+    }
+    return lines;
   } else {
-    const debitAcc = options.isAdvance ? (supAdv ?? ap) : ap;
-    if (!debitAcc) return [];
-    return [
-      {
-        accountId: debitAcc.id,
-        debit: amt,
+    if (!ap && !supAdv) return [];
+    const lines: DraftJournalLineInput[] = [];
+    if (allocated > 0 && ap) {
+      lines.push({
+        accountId: ap.id,
+        debit: allocated,
         credit: 0,
         partyType: "supplier",
         partyId: payment.partyId,
-        description: payment.documentNo ?? "Supplier Payment",
-      },
-      { accountId: moneyAccountId, debit: 0, credit: amt, description: `Payment (${payment.mode})` },
-    ];
+        description: `${payment.documentNo ?? "Payment"} — Bill Settlement`,
+      });
+    }
+    if (unallocated > 0) {
+      const advAcc = supAdv ?? ap;
+      if (advAcc) {
+        lines.push({
+          accountId: advAcc.id,
+          debit: unallocated,
+          credit: 0,
+          partyType: "supplier",
+          partyId: payment.partyId,
+          description: `${payment.documentNo ?? "Payment"} — Advance / On-Account`,
+        });
+      }
+    }
+    lines.push({ accountId: moneyAccountId, debit: 0, credit: amt, description: `Payment (${payment.mode})` });
+    return lines;
   }
 }
 

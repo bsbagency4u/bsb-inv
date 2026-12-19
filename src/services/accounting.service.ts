@@ -372,11 +372,16 @@ export class AccountingService {
     });
   }
 
-  async postPayment(businessId: string, userId: string, payment: Payment): Promise<JournalEntry | null> {
+  async postPayment(
+    businessId: string,
+    userId: string,
+    payment: Payment,
+    options?: { cashOrBankAccountId?: string; isAdvance?: boolean }
+  ): Promise<JournalEntry | null> {
     if (!this.repos.accounting || payment.status === "cancelled") return null;
     const accounts = await this.ensureDefaultCoa(businessId);
     const sys = resolveSystemAccountMap(accounts);
-    const lines = buildPaymentPostingLines(payment, sys);
+    const lines = buildPaymentPostingLines(payment, sys, options);
     if (lines.length < 2) return null;
     return this.createVoucher(businessId, userId, {
       voucherType: payment.direction === "in" ? "receipt" : "payment",

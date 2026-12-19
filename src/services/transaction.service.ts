@@ -186,6 +186,7 @@ export interface PaymentInput {
   paymentDate?: string;
   notes?: string | null;
   allocations?: InvoiceAllocationInput[];
+  cashOrBankAccountId?: string;
   overrideLock?: boolean;
   overrideReason?: string | null;
 }
@@ -2162,7 +2163,11 @@ export class TransactionService {
       { amount: input.amount, mode: input.mode, documentNo, allocated: allocations.length },
       guard
     );
-    await this.accounting?.postPayment(businessId, userId, payment).catch(() => null);
+    await this.accounting
+      ?.postPayment(businessId, userId, payment, {
+        cashOrBankAccountId: input.cashOrBankAccountId,
+      })
+      .catch(() => null);
     return payment;
   }
 
